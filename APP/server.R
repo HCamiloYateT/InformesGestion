@@ -1,19 +1,17 @@
 function(input, output, session) {
-  # Estado de cada sesión ----
-  usuario <- shiny::reactive({
-    user <- session$user
-    if (is.null(user) || !length(user) || is.na(user[[1]]) || !nzchar(trimws(user[[1]]))) return("INVITADO")
-    stringr::str_to_upper(trimws(as.character(user[[1]])))
-  })
-  grupos <- shiny::reactive(.template_groups(session$groups))
-  # Identidad del encabezado: usuario como texto y un badge por cada grupo ----
-  output$user <- shiny::renderUI(shiny::tags$span(class = "template-user-identidad", usuario()))
-  output$groups <- shiny::renderUI(lapply(grupos(), function(grupo) {
+  # Identidad y navegación por sesión ----
+  identidad <- .identidad(session$user, session$groups)
+  secciones <- .secciones_permitidas(identidad$grupos)
+  output$menu_sesion <- bs4Dash::renderMenu(.menu_ui(secciones))
+  output$informe_sesion <- shiny::renderUI(.informe_ui(input$menu_principal, secciones))
+
+  output$user <- shiny::renderUI(shiny::tags$span(class = "template-user-identidad", identidad$usuario))
+  output$groups <- shiny::renderUI(lapply(identidad$grupos, function(grupo) {
     shiny::tags$span(class = "badge badge-secondary", grupo)
   }))
 
   # Acciones de presentación ----
-  ayuda <- "Seleccione el consolidado o una sucursal en el menú lateral."
+  ayuda <- "Seleccione un informe disponible en el menú lateral."
   aviso <- "El prototipo aún no tiene datos para actualizar o descargar."
   shiny::observeEvent(input$BTN_Ayuda, racafeForms::racafeNotify(session, tit_app, ayuda))
   shiny::observeEvent(input$BTN_Actualizar, racafeForms::racafeNotify(session, tit_app, aviso))

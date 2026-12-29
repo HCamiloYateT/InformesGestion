@@ -1,14 +1,19 @@
-# Vistas de gestión ----
-.vistas <- lapply(names(.secciones), function(id) {
-  bs4Dash::bs4TabItem(tabName = id, shiny::tags$main(class = "template-main",
-    shiny::h1(.secciones[[id]]),
+# Solo se construye la vista solicitada si pertenece a la sesión ----
+.informe_ui <- function(id, secciones) {
+  if (!length(secciones)) return(shiny::p("Sus grupos no tienen informes asignados."))
+  if (!length(id) || !nzchar(id)) id <- names(secciones)[1]
+  if (!id %in% names(secciones)) return(shiny::p("Informe no autorizado."))
+
+  cobertura <- if (id == "consolidado") "Todas las sucursales" else secciones[[id]]
+  shiny::tags$main(class = "template-main",
+    shiny::h1(secciones[[id]]),
     racafeForms::racafePanel("Informe de gestión de trilladoras",
       racafeForms::racafeInfoGrid(
-        racafeForms::racafeInfoItem("Cobertura", if (id == "consolidado") "Todas las sucursales" else .secciones[[id]]),
-        racafeForms::racafeInfoItem("Estado", "Sin datos cargados")))))
-})
+        racafeForms::racafeInfoItem("Cobertura", cobertura),
+        racafeForms::racafeInfoItem("Estado", "Sin datos cargados"))))
+}
 
 body <- bs4Dash::bs4DashBody(
   .recursos_compartidos,
   racafeShiny::racafeLoaderUI(startup = FALSE, busy = TRUE, triggers = c(actualizar = "BTN_Actualizar")),
-  do.call(bs4Dash::bs4TabItems, .vistas))
+  shiny::uiOutput("informe_sesion"))

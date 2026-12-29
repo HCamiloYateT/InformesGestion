@@ -3,5 +3,8 @@ tit_app <- "Trilladoras"
 badge_estado <- "prototipo"
 url_portal <- "https://analitica.racafe.com/PortalAnalitica/"
 
-# Navegación provisional hasta confirmar las sucursales ----
-.secciones <- c(consolidado = "Consolidado", ejemplo1 = "Sucursal de ejemplo 1", ejemplo2 = "Sucursal de ejemplo 2")
+# Orden de navegación y grupos de Posit Connect ----
+.secciones <- c(consolidado = "Consolidado", arenales = "Arenales", bachue = "Bachué", medellin = "Medellín",
+                popayan = "Popayán", armenia = "Armenia", pereira = "Pereira", bucaramanga = "Bucaramanga",
+                huila = "Huila")
+.grupos_globales <- c("Analítica", "Control Interno", "Mesa de Negocios", "Talento Humano", "Calidad")
