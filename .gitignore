@@ -1,0 +1,20 @@
+# Se ignora todo y solo se admiten scripts de R y Python, R Markdown y Quarto; así no se suben datos, JSON ni credenciales
+*
+!*/
+!*.[rR]
+!*.py
+!*.[rR]md
+!*.qmd
+!_quarto.yml
+
+# Archivos propios del repositorio
+!.gitignore
+!README.md
+!AGENTS.md
+!LICENSE
+
+# Entornos locales: contienen scripts de terceros
+renv/
+.venv/
+venv/
+__pycache__/
