@@ -1,93 +1,158 @@
-# Inventario de informes y fuentes para la extracción
+# Informes de gestión de trilladoras y centro de mezclas
 
-## Alcance de la evidencia
+Este inventario corresponde al ZIP original InformesGestionTrilladoras y al texto enviado después,
+que coincide con DataPrep.R al normalizar los finales de línea. Sustituye las fuentes tentativas de la revisión preliminar.
+Las líneas citadas corresponden a esos archivos. Se revisaron las tres vistas en APP/misc/tabs, APP/server.R,
+los módulos y funciones de apoyo y la base APP/data/data.RData. No se ejecutaron conexiones ni publicaciones.
 
-La [interfaz anterior disponible](https://github.com/HCamiloYateT/InformeGestionTrilladoras/blob/ca4a5faaf362b1b2a97eb4560b23da9593b08df7/misc/ui/body.R)
-implementa Consolidado y deja títulos en las otras ocho vistas. No se pudo cotejar con el ZIP original.
-El [servidor](https://github.com/HCamiloYateT/InformeGestionTrilladoras/blob/ca4a5faaf362b1b2a97eb4560b23da9593b08df7/server.R#L55-L91)
-excluye Arenales del consolidado y filtra por sucursal para las siete trilladoras.
+## Alcance y fechas
 
-La columna de fuentes distingue los objetos leídos por el
-[módulo Consolidado](https://github.com/HCamiloYateT/InformeGestionTrilladoras/blob/ca4a5faaf362b1b2a97eb4560b23da9593b08df7/misc/modules/Consolidado.R)
-de las tablas candidatas de [Ingreso Información PyG](https://github.com/HCamiloYateT/ShinyApps/blob/3ce8cad6b9770f3ba0938167c7b628eb578edfd6/Ingreso%20Informacion%20PyG/server.R).
-La captura confirma que se registran esos campos. Falta el proceso que genera `data/data.RData` para demostrar el vínculo con el informe.
+- Compañía 10. NSUCURSA aporta los códigos 15 Bachué, 20 Medellín, 26 Popayán, 30 Armenia, 35 Pereira,
+  50 Bucaramanga y 55 Huila. El código 32 identifica Arenales. Consolidado es una vista de las siete trilladoras.
+- DataPrep.R 89–145 y 1574–1663. La serie de gestión comienza en enero de 2024 y termina el mes anterior a la ejecución.
+  Se unen data_trilladoras y data_arenales en data. Conservar Fecha, Sucursal, Seccion, Subseccion, Item,
+  Detalle, Valor y las columnas presupuestales. Hay filas de detalle, subtotales y totales en la misma tabla.
+- APP/server.R 44–86 calcula mes, acumulado desde enero, mes previo y su acumulado, mes comparable del año anterior
+  y su acumulado. Las posiciones recientes se consultan por separado. Mostrar siempre su propia fecha.
+- Las referencias AN… son nombres usados por CargarDatos. Para reemplazarlas con SQL se necesita verificar
+  la definición física y la vigencia de cada una. Los importes se presentan habitualmente en miles de COP.
 
 ## 1. Consolidado
 
-El usuario elige mes, período mensual o acumulado desde enero y vista por sucursal o total.
-Por defecto ve el acumulado por sucursal. Las cifras financieras se presentan en miles de COP salvo indicación distinta.
+APP/server.R 102–741 y consolidado.R. Permite alternar mes y acumulado, columnas por sucursal o total,
+expandir secciones, consultar el detalle de costos fijos y abrir la cascada de utilidad neta.
 
-| Sección | Qué se muestra | Insumos que hay que localizar o validar |
+| Sección visible | Fuente y cálculo | DataPrep.R |
 |---|---|---|
-| 1. Compras | Kilos realizados, presupuesto y realizado / presupuesto | Compras efectivas por fecha y sede. Candidato para presupuesto mensual `ANPYGPTCOM.ValPtoCompras` |
-| 2. Entradas | Kilos, número y Pareto de proveedores y municipios, cumplimiento ponderado de proveedores | Entradas con proveedor, municipio de origen, kilos y score. Ver detalle abajo |
-| 3. Producción | Sacos de 70 kg por producto y diferenciados / total excelsos | Producción por sede y producto, conversión a sacos y clasificación. Revisar `ANPYGCLPRO` y trillas de terceros |
-| 4. Despachos | Sacos por producto, diferenciados / total excelsos y preparaciones superiores contra meta | Despachos y `DespachoSuperiores` con numerador y denominador. La meta se lee de `ANMETASUPREMOS` |
-| 5. Rechazos | Sacos por producto y rechazados / despachados. Verde hasta 0,5 %, amarillo hasta 2 %, rojo por encima | Candidato `ANPYGCALTR.NumRechazos`. Confirmar unidad y período de despacho |
-| 6. Reclamaciones | Sacos por producto y reclamados / despachados | Candidato `ANPYGCALTR.NumReclamos`. Confirmar si se atribuyen al mes del despacho o del reclamo |
-| 7. Ingresos | Valor por producto según estándar por saco despachado | Despachos, tarifa estándar y vigencia. Validar `ANPYGCOSES` y tratamiento de terceros |
-| 8. Costos fijos | Mano de obra directa, mantenimiento, funcionamiento, vigilancia, predial y alumbrado, servicios, seguros, viajes y legales. Ejecución / presupuesto | Costos reales por rubro y sede. `PresupuestoMes` en la base preparada. Candidatos `ANPYGPTCOS` y `ANPYGCVIAJ` |
-| 9. Costos variables | Consumo y costo de energía, consumo por saco, movilizadores, costo de movilización y COP por saco | `ANPYGENERG`, `ANPYGMOVIL`, producción y metas `metas_kw_mov`. Confirmar unidad de energía, rotulada KW |
-| 10. Utilidad operacional | Importe por sede y total | Valor preparado de UTILIDAD / OPERACIONAL. Falta conciliar componentes y signos |
-| 11. Otros ingresos | Importe agregado | INGRESOS / OTROS INGRESOS. Identificar conceptos incluidos |
-| 12. Otros costos | Importe agregado | COSTOS / OTROS COSTOS. Revisar `ANPYGOTCOS` |
-| 13. Costos punto de compra | Costo por sede, con cero para sedes sin punto | COSTOS PC / TOTAL. Distinguir ausencia de punto de falta de información. `ANPYGKLPC` registra kilos, no el costo |
-| 14. Utilidad antes del corte | Importe previo al resultado del corte | UTILIDAD / ANTES DEL CORTE. Verificar cómo incorpora las secciones 10 a 13 |
-| 15. Resultado del corte | Importe del corte | CORTES / CORTES. Localizar fecha de reconocimiento, sede, valor y signo |
-| 16. Utilidad neta | Resultado final por sede y total | UTILIDAD / UTILIDAD NETA. Conciliar con las secciones 14 y 15 antes de derivarlo |
-| 17. Talento humano | Planta promedio, horas extra, empleados con extras, costo de extras, accidentes y días de ausencia | Candidatos `ANPYGPERSO`, `ANPYGHOREX` y `ANPYGACCID`. El acumulado suma los conteos mensuales de empleados con extras |
+| 1. Compras | RESDIA, movimiento COMPRAS, suma de TotAjt en kilos. Presupuesto ANPPTOCOMPRAS. Cumplimiento = realizado / presupuesto | 528–550 |
+| 2. Entradas | RESDIA, movimiento ENTRADAS, suma de TotKls + AjtKls. Cantidades, Pareto y score proceden de REGTRN, con reglas propias descritas abajo | 551–649 |
+| 3. Producción | EXCMVI, movimiento 2. Sacos por producto, ANTRASLADOS y terceros de ANTRILLTEREXC y ANTRILLTERCOP. Convertir consumos y pasillas de 62,5 a 70 kg | 650–698 |
+| 4. Despachos | EXCMVI, movimiento 3, y terceros. Preparaciones superiores = sacos marcados superiores / sacos elegibles, excluyendo consumos y pasillas. Conservar ambos componentes de DespachoSuperiores. Meta ANMETASUPREMOS en la app | 699–807 |
+| 5. Rechazos | ANRECHAZOSTRL por producto y proporción sobre despachos | 808–832 |
+| 6. Reclamaciones | ANRECLAMOSTRL por producto y proporción sobre despachos | 833–855 |
+| 7. Ingresos | Sacos despachados × ANCOSTOEST por año, producto y sede. Valorar las dos clases de terceros antes de agruparlas | 904–949 |
+| 8. Costos fijos | CTBCPBM1 y clasificación de NCUENTAS. Mano de obra, mantenimiento, funcionamiento, vigilancia, predial, servicios, seguros, viajes y legales. ANPYGPTCOS × 1.000 y presupuesto anual / 12, con excepciones | 856–903 y 950–1023 |
+| 9. Costos variables | ANKWENERGIA, ANVALENERGIA, ANMOVILIZADORES y movilización contable. Consumo y costo de movilización por saco producido. El ajuste de ANPYGMOVIL se lee pero su unión está comentada | 1024–1117 |
+| 10. Utilidad operacional | Ingreso estándar − costos fijos − energía eléctrica − movilización | 1118–1139 |
+| 11. Otros ingresos | ANOTROSINGRESOS por mes y sede | 1140–1156 |
+| 12. Otros costos | Rechazos × estándar, merma de CORTRLL × meta de cisco de ANMETASCOSTOS y ANOTROSCOSTOS | 1157–1199 |
+| 13. Costos punto de compra | Contabilidad de centros 917 a 922 con exclusiones. Separar costos del punto y gastos de planta | 1200–1314 |
+| 14. Utilidad antes del corte | Operacional + otros ingresos − otros costos − costos de puntos de compra | 1315–1340 |
+| 15. Resultado del corte | CORTRLL excluye estado 3, provisionales y ajustes. Por corte, sacos = kilos / CorPrmUso. El valor suma CVlrObt y multiplica por esos sacos, con redondeos y excepciones | 1341–1409 |
+| 16. Utilidad neta | Antes del corte + resultado del corte. data_ut_neta conserva el desglose para la cascada | 1410–1463 |
+| 17. Talento humano | Planta, horas extras, empleados con extras, valor de extras, accidentes y días de ausencia. ANPERSONAL, ANNUMHOREXTRA, ANEMPHOREXTRA, ANVALHOREXTRA, ANNUMACCIDENTES y ANDIASACCIDENTES | 1464–1519 |
 
-### Detalles de entradas
+### Entradas y clasificación de productos
 
-- [Proveedores](https://github.com/HCamiloYateT/InformeGestionTrilladoras/blob/ca4a5faaf362b1b2a97eb4560b23da9593b08df7/misc/modules/DetalleProveedores.R).
-  Al elegir una sede se abre el Pareto, la participación y la tabla de kilos y score.
-  Se necesitan mes y acumulado actuales, sus equivalentes del año anterior y el año anterior completo.
-- [Municipios](https://github.com/HCamiloYateT/InformeGestionTrilladoras/blob/ca4a5faaf362b1b2a97eb4560b23da9593b08df7/misc/modules/DetalleMunicipio.R).
-  El detalle compara kilos por municipio y mapas. Conservar el identificador geográfico y la ubicación de las plantas.
-- La app recibe `Indicadores_ent_vig`, `Indicadores_ent_acum`, `Indicadores_ent_vig_ant`, `Indicadores_ent_acum_ant`,
-  `detalle_prov` y `detalle_mun`. El total de proveedores o municipios puede incluir entidades compartidas entre sedes.
-  Validar deduplicación, umbral del Pareto y ponderación del score con el proceso original.
+El volumen de entradas y los indicadores tienen bases distintas. En REGTRN se resta la tara de empaque
+y la tara bruta del peso bruto. Se usa AsoCed salvo cuando vale cero, caso en que se usa PrvNit.
+NPERSONA aporta razón social, ANDIVIPOLA aporta geografía y Scores.xlsx aporta el cumplimiento.
+Guardar el identificador del proveedor además del nombre. El informe agrupa por razón social.
 
-## 2. Trilladoras individuales
+El Data Prep calcula participación por sede y mes, ordena los kilos de mayor a menor y cuenta las filas
+con participación acumulada estrictamente inferior a 81 %. El score se pondera por kilos.
+APP/misc/functions.R 125–218 vuelve a calcular indicadores desde aux_prov y aux_mun.
+En CalcularProveedores2 la ordenación y el acumulado son globales antes de reagrupar por sede.
+Conciliar esa diferencia con el Pareto local. Los conteos distintos y porcentajes requieren recálculo por período.
 
-Bachué, Medellín, Popayán, Armenia, Pereira, Bucaramanga y Huila comparten el filtro de sucursal.
-El desglose de Consolidado permite preparar los siguientes datos para cada una. Queda pendiente confirmar el contenido de sus pantallas propias.
+Para los productos conservar lote y línea antes de agrupar. Se usan CALTRN, LOTORD, NMARCOM, NPREPARA,
+NDEFECTO, ANPYGCLPRO y MaestroSuperiores.xlsx. Las familias incluyen excelsos, supremos/Dunkin/Millstone,
+producto de Colombia, Practices, 4C y Crecer, certificados, regionales, perfil de taza, finca, a la medida,
+consumos y pasillas y trillas de terceros. El ZIP muestra preparaciones superiores en Despachos.
+La participación de diferenciados de la otra versión de GitHub no aparece como panel separado en el ZIP.
 
-| Secciones de referencia | Detalle mínimo que conviene conservar por sede |
-|---|---|
-| 1 y 2 | Compras y entradas separadas. Mantener proveedor y municipio en las entradas |
-| 3 a 7 | Producto, volumen producido y despachado, incidencias de calidad y tarifa aplicable |
-| 8 y 9 | Rubro, ejecución, presupuesto mensual, energía, movilización y producción para los cocientes |
-| 10 a 16 | Concepto financiero, sede, período, importe, signo y referencia del corte cuando aplique |
-| 17 | Conteos y valores mensuales con reglas separadas para promedios y sumas |
+## 2. Informe de cada trilladora
 
-Separar excelsos convencionales y diferenciados de consumos, pasillas y trillas para terceros.
-El denominador de participación de diferenciados solo incluye excelsos convencionales y diferenciados.
+APP/misc/tabs/trilladoras.R y APP/server.R 995–1735. Las siete vistas comparten cuatro paneles.
+
+| Panel y detalle | Qué consulta el usuario | Datos adicionales a la matriz anterior |
+|---|---|---|
+| Información operativa · Compras | Histórico en kg, presupuesto y comparación mensual y acumulada con el año anterior | Conservar el mes y el año comparable |
+| Información operativa · Entradas | Histórico en kg e indicadores con ventanas de proveedores y municipios | aux_prov y aux_mun con kilos, score, departamento, municipio y coordenadas |
+| Información operativa · Producción y despachos | Sacos de 70 kg, superiores y oportunidad logística | ANOPLOGMENSUAL y ANOPLOGACUM en pantalla. Confirmar equivalencia con ANPYGOPLOG y ANPYGOLAC en Excel |
+| Información operativa · Calidad | Sacos rechazados y reclamados y sus indicadores sobre despachos | Conservar producto, mes y despacho de referencia |
+| Información financiera · Ingresos y costos | Ingreso estándar, fijos, variables y series de consumo y movilización por saco | ANMETASKW y ANPYGMETAS en pantalla. El archivo preparado también usa ANMETASCOSTOS |
+| Información financiera · Resultados | Operacional, otros ingresos y costos, costo del punto, antes del corte, cortes de trilla y neta | Preservar ResumenCortes y ProduccionCortes para el detalle |
+| Punto de compra | Mes y acumulado por punto. Sacos, ingresos, costos, utilidad y utilidad por saco | REGALM, REGTRN, RESDIA y centros de costo. Ingreso asignado según participación y estándar. Utilidad = ingresos − costos |
+| Otros indicadores · Talento humano | Seis indicadores de la sección 17 | Conservar los datos por mes para evitar interpretar empleados acumulados como personas únicas |
+| Otros indicadores · Existencias | Pergamino seco, especial y total en sacos de 70 kg | DSPMAT, DspFac distinto de 4, suma de DspEntKls / 70 |
+| Otros indicadores · Café sin negociar | Kilos con anticipo, sin anticipo, total y saldo en COP | DSPMAT, DspFac igual a 4, campos DspCsnAK, DspCsnKls y DspCsnAV |
+| Otros indicadores · Ofertas pendientes | Kilos totales, kilos de más de 30 días y anticipos en COP | OFEPEN, saldos OPenOSldK + OPenOSldA, antigüedad desde OPenAFch y saldo OPenAAntV |
+
+Los tres últimos indicadores toman la última fecha disponible de cada consulta (DataPrep.R 1520–1573).
+Conservar números sin formato hasta la presentación. La tabla de puntos excluye Honda y sus niveles visibles
+omiten Gigante aunque hay filas de Gigante en ENTRADAS PC. Revisar la cobertura antes de sumar.
 
 ## 3. Arenales, centro de mezclas
 
-La captura de PyG permite identificar estos bloques. Sus títulos y presentación en el informe original siguen pendientes.
+APP/misc/tabs/arenales.R y APP/server.R 742–994. El informe distingue posición, movimientos, PyG y rotación.
+Las familias son consumo, consumo mezcla, pasilla molido, pasilla soluble, ripio y robusta.
 
-| Bloque | Evidencia en captura | Pendiente |
+| Sección | Fuente y regla | Referencia |
 |---|---|---|
-| Calidad | `ANPYGCALAR` por fecha, sede e ítem con `NumRechazos` y `NumReclamos` | Unidad y base para calcular tasas |
-| Energía | `ANPYGENERG.KWEnergia` y `ValEnergia` incluyen Arenales | Volumen de referencia para consumo unitario |
-| Movilización | `ANPYGMOVIL.NumMovilizadores` incluye Arenales. El formulario de costo solo ofrece las siete trilladoras | Fuente del costo del centro, si aplica |
-| Financieros | `ANPYGAJFIN.Ajuste` exclusivo de Arenales | Signo, periodicidad y resultado al que se aplica |
-| Mezclas | El proceso operativo del centro no aparece en las vistas consultadas | Confirmar si se muestran recepciones, componentes, mezclas terminadas, despachos o saldos y con qué unidad |
+| Inventario de producto terminado | ANPOSCOP, producto terminado en sacos | server.R 748–790 |
+| Ventas por entregar | ANPOSCOP, ventas al corte y meses siguientes. Sumar sacos y ponderar valor por kilo con sacos | server.R 748–790 |
+| Contratos pendientes | ANPOSCOP, contratos pendientes en sacos | server.R 748–790 |
+| Entradas propias | RESDIA de sede 32, kilos ajustados / 62,5 por producto | DataPrep.R 148–167 |
+| Entradas trasladadas | PNAKDX1, movimiento 82, sumar KPnaSac según producto | 168–186 |
+| Despachos | EXCMVI, movimiento 3, ExcKls / 62,5 | 187–206 |
+| Facturación | FCTFACN1, FCTFACNA y EXPPEDI1. Sacos FcnSacLot por fecha de factura, excluyendo anuladas | 207–228 |
+| Rechazos | ANRECHAZOSARE por producto. El ZIP no incluye un panel de reclamos de Arenales | 229–242 |
+| Ingresos | CTBCPBM1, NCUENTAS y CuentasArenales.xlsx, hoja V2. Invertir signo de ingresos y dividir por kilos facturados para el valor unitario | 243–302 |
+| Costo de venta | Materia prima por producto, costo por kilo, margen y centavos por libra. TRM de EXPMECAF | 303–330 |
+| Utilidad bruta | Ingreso contable − costo de venta | 331–355 |
+| Costos operacionales | Cuenta y grupo de gasto, entre ellos fletes, personal y empaques | 356–372 |
+| Utilidad operacional | Bruta − costos operacionales | 373–385 |
+| Otros ingresos | Rubros contables con signo invertido | 386–407 |
+| Otros costos | Otros gastos contables menos ajuste financiero de ANFINARENALES | 408–435 |
+| Utilidad antes de impuestos | Operacional + otros ingresos − otros costos | 436–450 |
+| Impuesto de renta | 35 % de la utilidad mensual positiva, cero en otro caso. Regla histórica del código | 451–465 |
+| Utilidad neta | Antes de impuestos − renta. El proceso también prepara indicadores por kilo | 451–491 |
+| Rotación de inventarios | CTBSLDC4, cuenta 14301532. Inicial = cierre previo. Promedio = (inicial + final) / 2. Días = 365 × promedio / costo de ventas / 12 | 492–513 |
 
-Los formularios revisados de planta, extras y accidentes solo enumeran las siete trilladoras.
-No imputar ceros a Arenales por esa ausencia.
+Las tres tarjetas iniciales usan el último corte de ANPOSCOP con SucursalGrupo = TOTAL y filas TOTAL.
+Su alcance debe confirmarse antes de etiquetarlas como saldos exclusivos de Arenales.
+La vista no presenta una receta de mezcla ni un balance por lote. Facturación mide sacos e ingresos mide dinero.
 
-## Orden propuesto de extracción y validación
+## 4. Comprobaciones y decisiones previas a la extracción
 
-1. Recuperar el generador de `data.RData` y un cierre de referencia por tipo de informe.
-   Mapear `Fecha`, `Anho`, `Mes`, `Sucursal`, `Seccion`, `Subseccion`, `Item`, `Detalle`, `Valor` y `PresupuestoMes`
-   de `datos_trl` a sus fuentes. Validar la clave y el nivel de detalle antes de unir tablas.
-2. Reconstruir un mes de una sede, incluyendo entradas, producción y despachos. Conciliar por producto y unidad.
-   Repetir para enero al mes de corte y conservar el año anterior completo para los comparativos.
-3. Conciliar las siete sedes contra Consolidado. Excluir Arenales y filas de sucursal TOTAL de las sumas.
-   Recalcular tasas con sumas de componentes. Validar divisiones por cero, promedios de planta y movilizadores,
-   totales únicos y conversión de COP a miles de COP.
-4. Validar Arenales por separado con un cierre del centro. Confirmar el tratamiento de los traslados entre sedes
-   antes de combinar movimientos de origen y destino.
+La copia de data.RData contiene 66.283 filas en data de enero de 2024 a noviembre de 2026.
+ExistenciasPERG, CSN y OFEPEN tienen corte del 19 de diciembre de 2026.
+Son fechas del archivo recibido. No certifican la vigencia del sistema.
+
+| Control en R | Resultado y acción |
+|---|---|
+| Utilidad neta mensual por sede | 245 de 245 combinaciones de siete sedes y 35 meses cumplen antes del corte + resultado del corte, con diferencia inferior a 0,01 |
+| Utilidad neta de Arenales | 35 de 35 meses cumplen antes de impuestos − renta con la misma tolerancia |
+| Sucursal ausente | 1.469 filas, 210 con valor distinto de cero en variables y utilidades. Revisar códigos antes de convertir a factor y conciliar las filas excluidas por el filtro de sesión |
+| Valores no finitos | 31 faltantes de costos de rechazos sin sucursal y 12 infinitos en costos de Arenales. Revisar kilos facturados y otros denominadores antes de dividir |
+| Clasificación de costos | 164 filas de Arenales con subsecciones de costo bajo RECHAZOS. El completado de costos asigna esa sección. Corregir antes de agrupar por sección |
+| Cobertura de entradas | aux_prov empieza en enero de 2025. REGTRN filtra por número de mes en todos los años. Recuperar años completos si se requiere comparar cierres anteriores |
+
+Estos controles validan consistencia interna del archivo, no la conciliación con los comprobantes del sistema.
+
+### Excepciones que requieren decisión
+
+- Agosto de 2024 excluye traslados en producción y los reincorpora en los denominadores de energía y movilización.
+- Desde 2025 se excluyen vigilancia y predial y alumbrado de los costos fijos en el paso de filtrado.
+  El presupuesto contiene excepciones de predial y vigilancia. Revisar también el reemplazo de viajes por un ajuste cero.
+- El resultado de cortes de Medellín se sobrescribe en enero y febrero de 2025. Preservar valor calculado y ajuste por separado.
+- La consulta de punto de compra para Popayán contiene dos límites inferiores de RegCiuC (41000 y 41999).
+  Confirmar si debe ser un intervalo antes de cambiar el filtro.
+- El ZIP incluye CuentasArenales2.xlsx. El código pide CuentasArenales.xlsx, MaestroSuperiores.xlsx y Scores.xlsx.
+  Confirmar la versión de cada maestro. Las plantillas de exportación se encuentran en APP/data.
+
+## 5. Plan de extracción
+
+1. Preparar dimensiones de sede, producto, lote, geografía, proveedor, cuenta y centro de costo.
+   Usar racafeBD para las conexiones autorizadas y configuración externa para secretos.
+2. Extraer RESDIA por día, sede, movimiento, tipo y calidad. Mantener REGTRN al nivel de registro.
+   Validar con una sede y un mes los kilos, proveedores y municipios antes de ampliar al histórico.
+3. Extraer EXCMVI por lote y movimiento, conservar kilos y sacos originales, identificar terceros y traslados.
+   Conciliar producción, despachos y superiores antes de valorarlos. Conservar numeradores y denominadores.
+4. Incorporar contabilidad por comprobante y línea, presupuestos, costos estándar, puntos y cortes.
+   Conciliar primero cada sede y después el consolidado, separando detalle y totales.
+5. Construir por separado Arenales con inventario, facturas, movimientos y PyG. Conservar fechas independientes
+   para posiciones y saldos. Verificar el alcance de ANPOSCOP y los maestros de cuentas.
+6. Comparar pantalla y exportaciones PlantillaAcumulado, PlantillaTrilladoras y PlantillaArenales
+   con un cierre mensual, un acumulado y un cambio de año antes de sustituir el proceso anterior.
