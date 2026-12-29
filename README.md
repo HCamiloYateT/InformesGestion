@@ -12,3 +12,13 @@ El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunic
 La aplicación solo construye vistas autorizadas y aún no consulta datos.
 
 Ejecute `Rscript tests/accesos.R` desde la raíz para comprobar las asignaciones.
+
+## Preparación de datos
+
+Ejecute `source("DataPrep.R", encoding = "UTF-8")` desde la raíz o recorra sus secciones en orden en RStudio.
+El script carga los maestros en memoria y los reúne en `maestros`. Requiere racafeBD, racafeCore, readxl y
+las conexiones corporativas a Cafesys, ContabRacafe y Analítica.
+
+Defina `ruta_insumos` al inicio del script. La carpeta predeterminada es `DataPrep/insumos`.
+Incluya MaestroSuperiores.xlsx, Scores.xlsx y una sola versión de CuentasArenales.xlsx o CuentasArenales2.xlsx
+con la hoja V2. Si falta algún archivo, consulte `maestros$pendientes`. Los campos sin clasificación quedan en NA.
