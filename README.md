@@ -16,7 +16,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 
 ## Estructura
 
-- `DataPrep.R`: preparación de los maestros.
+- `DataPrep.R`: preparación de maestros, movimientos de lotes y contabilidad.
 - `APP/misc/config`: título, sucursales y grupos con acceso global.
 - `APP/misc/compartido`: identidad y permisos de la sesión.
 - `APP/misc/modules`: vistas de los informes y de Admin.
@@ -25,9 +25,15 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 ## Preparación de datos
 
 Ejecute `source("DataPrep.R", encoding = "UTF-8")` desde la raíz o recorra sus secciones en orden en RStudio.
-El script carga los maestros en memoria y los reúne en `maestros`. Requiere racafeBD, racafeCore, readxl y
-las conexiones corporativas a Cafesys, ContabRacafe y Analítica.
+Requiere racafeBD, racafeCore, dplyr, readxl y las conexiones corporativas a Cafesys, ContabRacafe y Analítica.
 
-Defina `ruta_insumos` al inicio del script. La carpeta predeterminada es `DataPrep/insumos`.
-Incluya MaestroSuperiores.xlsx, Scores.xlsx y una sola versión de CuentasArenales.xlsx o CuentasArenales2.xlsx
-con la hoja V2. Si falta algún archivo, consulte `maestros$pendientes`. Los campos sin clasificación quedan en NA.
+Lee desde enero del año anterior hasta el último mes cerrado y deja en memoria:
+
+- `maestros`: catálogos, lotes con movimiento, personas y cuentas del ERP.
+- `movimientos`: producción y despachos por lote y mes.
+- `contabilidad`: valores mensuales por cuenta, con el grupo y subgrupo de NCUENTAS.
+- `admin`: combinaciones de preparaciones superiores y cuentas de Arenales sin clasificar.
+
+Defina `ruta_insumos` al inicio del script. La carpeta predeterminada es `DataPrep/insumos`, con
+MaestroSuperiores.xlsx y Scores.xlsx. Si falta alguno, consulte `maestros$pendientes`.
+Los campos sin clasificación y los proveedores sin score quedan en NA.
