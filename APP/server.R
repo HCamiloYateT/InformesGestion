@@ -2,7 +2,7 @@ function(input, output, session) {
   # Identidad y navegación por sesión ----
   identidad <- .identidad(session$user, session$groups)
   secciones <- .secciones_permitidas(identidad$grupos)
-  if (es_admin(identidad$usuario, identidad$grupos)) secciones <- c(secciones, admin = "Admin")
+  if (es_admin(identidad$usuario, identidad$grupos)) secciones <- c(secciones, .secciones_admin)
   output$menu_sesion <- bs4Dash::renderMenu(.menu_ui(secciones))
   output$informe_sesion <- shiny::renderUI(.informe_ui(input$menu_principal, secciones))
 
