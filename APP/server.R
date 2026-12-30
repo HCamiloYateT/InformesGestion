@@ -12,6 +12,15 @@ function(input, output, session) {
     shiny::tags$span(class = "badge badge-secondary", stringr::str_to_upper(grupo))
   }))
 
+  # Filtros comunes y vistas ----
+  if (.hay_datos) {
+    periodo <- shiny::reactive({
+      shiny::req(input$FT_Mes, input$FT_Periodo)
+      .definir_periodo(racafeCore::PrimerDia(input$FT_Mes), input$FT_Periodo == "Acumulado")
+    })
+    if ("consolidado" %in% names(secciones)) .consolidado_server("consolidado", periodo)
+  }
+
   # Actualizar: su lógica está por definir ----
   shiny::observeEvent(input$BTN_Actualizar,
     racafeForms::racafeNotify(session, tit_app, "La actualización de datos aún no está disponible."))

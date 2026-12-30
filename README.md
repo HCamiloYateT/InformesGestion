@@ -12,7 +12,8 @@ La sección Admin solo aparece para los administradores: el grupo Analítica y l
 
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
-La aplicación solo construye vistas autorizadas y aún no consulta datos.
+La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, que genera `DataPrep.R`; Git lo excluye.
+Hoy muestra datos el Consolidado. El mes y el periodo se eligen en Filtros.
 
 ## Estructura
 
@@ -43,6 +44,8 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `existencias` y `ofertas`: pergamino, café sin negociar y ofertas pendientes del último día procesado.
 - `contabilidad` y `cuentas_sin_clasificar`: base contable y cuentas de Arenales por corregir en el ERP.
 - `entradas_arenales` y `despachos_arenales`: sacos de 62,5 kg.
+
+Al final guarda en `APP/data/data.RData` todo lo anterior menos `contabilidad`.
 
 Los totales y las comparaciones se calculan en la app, salvo los paretos y el score, que no se pueden sumar.
 Necesita MaestroSuperiores.xlsx y Scores.xlsx en la raíz.
