@@ -157,7 +157,8 @@
       anho <- format(anual$hasta, "%Y")
       c(Subgrupo = "Subgrupo", Mes = corto(anual$hasta), Acum = paste("Acum.", anho), MesAnt = corto(anual$hasta_ant),
         AcumAnt = paste("Acum.", anual$anho_ant), Ppto = "Presupuesto mes",
-        CumpMes = paste("Cump.", corto(anual$hasta)), CumpAcum = paste("Cump. acum.", anho), CumpProy = paste("Cump. proy.", anho))
+        CumpMes = paste("Cump.", corto(anual$hasta)), CumpAcum = paste("Cump. acum.", anho),
+        CumpProy = paste("Cump. proy.", anho))
     })
     textos <- shiny::reactive({
       tabla <- visibles()[names(titulos())]
