@@ -29,6 +29,7 @@ operación y los ingresos y costos de las trilladoras, por sucursal y mes:
 
 - `compras`, `ppto_compras` y `entradas`: kilos de pergamino, por calidad salvo el presupuesto.
 - `entradas_origen` y `paretos`: kilos por proveedor y municipio, y concentración del mes y del acumulado.
+- `score_proveedores`: score de cumplimiento ponderado del mes y del acumulado, por sucursal y total.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
 - `superiores` y `despachos_superiores`: combinaciones para marcar y participación en los despachos.
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
@@ -36,7 +37,7 @@ operación y los ingresos y costos de las trilladoras, por sucursal y mes:
 - `contabilidad` y `cuentas_sin_clasificar`: base contable y cuentas de Arenales por corregir en el ERP.
 - `entradas_arenales` y `despachos_arenales`: sacos de 62,5 kg.
 
-Los totales y las comparaciones se calculan en la app, salvo los paretos, que no se pueden sumar.
+Los totales y las comparaciones se calculan en la app, salvo los paretos y el score, que no se pueden sumar.
 Necesita MaestroSuperiores.xlsx y Scores.xlsx en la raíz.
 Requiere racafeCore, racafeBD, tidyverse, lubridate, readxl, tictoc y las conexiones a Cafesys, ContabRacafe y Analítica.
 
