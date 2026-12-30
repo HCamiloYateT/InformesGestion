@@ -3,7 +3,7 @@
   if (!length(secciones)) return(shiny::p("Sus grupos no tienen informes asignados."))
   if (!length(id) || !nzchar(id)) id <- names(secciones)[1]
   if (!id %in% names(secciones)) return(shiny::p("Informe no autorizado."))
-  if (id == "admin") return(.admin_ui())
+  if (id %in% names(.secciones_admin)) return(.admin_ui(id))
 
   cobertura <- if (id == "consolidado") "Todas las sucursales" else secciones[[id]]
   shiny::tags$main(class = "template-main",
