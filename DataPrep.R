@@ -251,12 +251,15 @@ municipios <- CargarDatos("ANDIVIPOLA") %>%
 scores <- read_excel("Scores.xlsx") %>% transmute(Proveedor = LimpiarNombres(PerRazSoc), Score)
 
 ## Entradas por proveedor o asociado y municipio
+# Tiquetes activos con el peso del resumen diario: neto sin impurezas más el ajuste
 entradas_origen <- ConsultaSistema("cafesys",
                                    sprintf("SELECT SucCod, PrvNit, AsoCed, RegCiuC AS CodMun, TipCaf, CalCod,
                                                    YEAR(RegFchEnt) AS Anho, MONTH(RegFchEnt) AS Mes,
-                                                   SUM(RegKlsBru - RegTarEmp - RegTarBru) AS Kilos
+                                                   SUM(RegKlsBru - RegTarEmp - RegTarBru - COALESCE(RegKlsRec, 0) +
+                                                       COALESCE(RegAjtKls, 0)) AS Kilos
                                             FROM REGTRN
                                             WHERE CiaCod = 10 AND
+                                                  CEsCod = 'AC' AND
                                                   SucCod <> 32 AND
                                                   SucCod IN (%s) AND
                                                   RegFchEnt >= '%s' AND
@@ -273,6 +276,7 @@ entradas_origen <- ConsultaSistema("cafesys",
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
   left_join(personas, by = "PerCod", relationship = "many-to-one") %>%
   group_by(Sucursal, Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
+           Pergamino = ifelse(TipCaf == 1 & CalCod == 1, "PERGAMINO SECO", "OTROS"),
            Identificacion = sprintf("%.0f", PerCod),
            Proveedor = coalesce(PerRazSoc, paste("SIN NOMBRE", PerCod)), CodMun) %>%
   summarise(Kilos = sum(Kilos, na.rm = TRUE), .groups = "drop") %>%
@@ -486,6 +490,15 @@ reclamos <- .leer_por_producto("ANRECLAMOSTRL")
 message(sprintf("Compras: %.0f kg. Entradas: %.0f kg en RESDIA y %.0f kg en REGTRN (%.0f%% con score)",
                 sum(compras$Kilos), sum(entradas$Kilos), sum(entradas_origen$Kilos),
                 100 * sum(entradas_origen$Kilos[!is.na(entradas_origen$Score)]) / sum(entradas_origen$Kilos)))
+message("Entradas de ", year(fecha_ej), " en kg, resumen diario y tiquetes:\n",
+        paste(capture.output(bind_rows(RESDIA = entradas, REGTRN = entradas_origen, .id = "Fuente") %>%
+                               filter(year(Fecha) == year(fecha_ej)) %>%
+                               group_by(Sucursal) %>%
+                               summarise(Resumen = sum(Kilos[Fuente == "RESDIA"]),
+                                         Tiquetes = sum(Kilos[Fuente == "REGTRN"]),
+                                         Diferencia = Tiquetes - Resumen) %>%
+                               as.data.frame() %>%
+                               print(row.names = FALSE, width = 200)), collapse = "\n"))
 message(sprintf("Sacos: %.0f producidos, %.0f despachados y %.0f despachados sin producto",
                 sum(produccion$Valor), sum(despachos$Valor), sum(despachos$Valor[despachos$Item == "SIN PRODUCTO"])))
 message(sprintf("Rechazos: %.0f. Reclamos: %.0f. Preparaciones sin marca: %d",

@@ -26,7 +26,7 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
                                   title = "Actualizar"),
         `aria-label` = "Actualizar"),
       if (.hay_datos) shiny::tagAppendAttributes(
-        racafeForms::racafeButtonDownload("BTN_Descargar", NULL, icon = "file-excel", variant = "ghost", size = "md"),
+        racafeForms::racafeButtonDownload("BTN_Descargar", NULL, icon = "circle-down", variant = "ghost", size = "md"),
         title = "Descargar en Excel", `aria-label` = "Descargar en Excel"))),
   # Va fuera de rightUi: las listas dentro del menú de la barra se abren vacías
   if (.hay_datos) shiny::tags$div(class = "ml-auto d-flex align-items-center",
