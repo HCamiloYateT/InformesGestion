@@ -8,3 +8,7 @@ url_portal <- "https://analitica.racafe.com/PortalAnalitica/"
                 popayan = "Popayán", armenia = "Armenia", pereira = "Pereira", bucaramanga = "Bucaramanga",
                 huila = "Huila")
 .grupos_globales <- c("Analítica", "Control Interno", "Mesa de Negocios", "Talento Humano", "Calidad")
+
+# Administradores: por grupo o por usuario ----
+.grupos_admin <- "Analítica"
+.usuarios_admin <- "cmfranco"

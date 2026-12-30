@@ -19,3 +19,9 @@
   sucursales <- .secciones[names(.secciones) != "consolidado"]
   sucursales[tolower(paste("Trilladora", sucursales)) %in% grupos]
 }
+
+# TRUE si la sesión es de un administrador; admite el usuario con o sin correo corporativo ----
+es_admin <- function(usuario, grupos) {
+  usuario <- sub("@racafe[.]com$", "", tolower(usuario))
+  usuario %in% tolower(.usuarios_admin) || any(tolower(grupos) %in% tolower(.grupos_admin))
+}
