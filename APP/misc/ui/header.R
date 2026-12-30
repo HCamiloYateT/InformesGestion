@@ -1,4 +1,15 @@
-# Encabezado: identidad, botón de actualizar y mes de análisis ----
+# Calendario de meses del año del último cierre, porque el anterior se usa para comparar ----
+.mes_analisis <- if (.hay_datos) {
+  calendario <- racafeForms::racafeInputMonth("FT_Mes", NULL, value = fecha_ej, max = fecha_ej, width = "110px",
+                                              min = racafeCore::PrimerDia(fecha_ej, uni = "year"))
+  dependencias <- htmltools::findDependencies(calendario)
+  # El campo está en el borde derecho: se abre hacia adentro. Se cierra al elegir el mes
+  calendario <- gsub('"autoClose":false', '"autoClose":true,"position":"bottom right"',
+                     as.character(htmltools::tagAppendAttributes(calendario, class = "mb-0")), fixed = TRUE)
+  htmltools::attachDependencies(shiny::HTML(calendario), dependencias)
+}
+
+# Encabezado: identidad, botones de actualizar y descargar y mes de análisis ----
 header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
   # Solo el logo enlaza al portal; dashboardBrand() enlazaría también el título.
   title = shiny::tags$div(class = "brand-link template-brand",
@@ -13,12 +24,13 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
       shiny::tagAppendAttributes(
         racafeForms::racafeButton("BTN_Actualizar", NULL, icon = "sync", variant = "ghost", size = "md",
                                   title = "Actualizar"),
-        `aria-label` = "Actualizar"))),
+        `aria-label` = "Actualizar"),
+      if (.hay_datos) shiny::tagAppendAttributes(
+        racafeForms::racafeButtonDownload("BTN_Descargar", NULL, icon = "file-excel", variant = "ghost", size = "md"),
+        title = "Descargar en Excel", `aria-label` = "Descargar en Excel"))),
   # Va fuera de rightUi: las listas dentro del menú de la barra se abren vacías
   if (.hay_datos) shiny::tags$div(class = "ml-auto d-flex align-items-center",
     shiny::tags$label(`for` = "FT_Mes", class = "mb-0 mr-2 text-muted d-none d-md-inline", "Mes de análisis"),
-    htmltools::tagAppendAttributes(class = "mb-0",
-      racafeForms::racafeInputSelect("FT_Mes", NULL, choices = .meses_analisis(fecha_ej), search = FALSE,
-                                     empty = FALSE, uppercase = FALSE, size = 12, width = "160px"))))
+    .mes_analisis))
 # bs4Dash siempre dibuja el botón del panel derecho; se retira porque la app no lo usa
 header[[1]] <- htmltools::tagQuery(header[[1]])$find(".navbar-right")$remove()$allTags()

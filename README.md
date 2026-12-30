@@ -16,6 +16,18 @@ La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, qu
 Hoy muestra datos el Consolidado. El mes se elige en el encabezado; en la vista se cambia entre
 acumulado o mensual y sucursal o total.
 
+## Descarga en Excel
+
+El botón del encabezado descarga la vista abierta en su plantilla de `APP/data`: `PlantillaAcumulado.xlsx` para el
+consolidado, `PlantillaArenales.xlsx` y `PlantillaTrilladoras.xlsx`. Cada valor se ubica por el título de la sección y
+el rótulo de la fila, sin importar la posición: se pueden mover, agregar o quitar filas y columnas y cambiar el
+formato. Las fórmulas de la plantilla se respetan.
+
+- Si cambia el texto de un título o de un rótulo, cámbielo también en `.destinos` (`APP/misc/modules/descarga.R`).
+- Si un concepto con valor no tiene fila en la plantilla, la app lo avisa al descargar.
+- En las plantillas mensuales, los doce meses van seguidos justo antes de la columna `ACUM.` de cada año.
+- Los valores van en pesos, como en la app anterior.
+
 ## Estructura
 
 - `DataPrep.R`: preparación de datos, por partes.

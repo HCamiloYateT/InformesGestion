@@ -37,11 +37,11 @@
 
 .sin_clasificar <- function(x) ifelse(is.na(x), "SIN CLASIFICAR", as.character(x))
 
-## Fila de una tabla: textos con formato y, si la fila se resalta, el color de cada celda
+## Fila de una tabla: valores con su formato y, si la fila se resalta, el color de cada celda
 .fila <- function(concepto, valor, formato = "coma", color = NULL) {
   columnas <- c(.trilladoras, "TOTAL")
   if (!is.null(color)) color <- c(Concepto = "#212529", stats::setNames(rep_len(color, length(columnas)), columnas))
-  list(texto = c(Concepto = concepto, stats::setNames(.formatear(valor[columnas], formato), columnas)), color = color)
+  list(concepto = concepto, valor = valor[columnas], formato = formato, color = color)
 }
 
 ## Los rubros en su orden, aunque estén en cero, y el total. Un rubro nuevo con valor aparece al final
@@ -312,7 +312,8 @@
         .tablas_consolidado[[nombre]](function(datos) .en_periodo(datos, p$desde, p$hasta), p)
       })
       datos <- shiny::reactive({
-        textos <- as.data.frame(do.call(rbind, lapply(filas(), `[[`, "texto")), check.names = FALSE)
+        textos <- lapply(filas(), function(x) c(x$concepto, .formatear(x$valor, x$formato)))
+        textos <- stats::setNames(as.data.frame(do.call(rbind, textos)), c("Concepto", .trilladoras, "TOTAL"))
         if (shiny::req(input$detalle) == "Total") textos[c("Concepto", "TOTAL")] else textos
       })
       especificaciones <- .especificaciones(filas)
