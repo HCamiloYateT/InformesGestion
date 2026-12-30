@@ -31,6 +31,7 @@ operación y los ingresos y costos de las trilladoras, por sucursal y mes:
 - `entradas_origen` y `paretos`: kilos por proveedor y municipio, y concentración del mes y del acumulado.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
 - `superiores` y `despachos_superiores`: combinaciones para marcar y participación en los despachos.
+- `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `contabilidad` y `cuentas_sin_clasificar`: base contable y cuentas de Arenales por corregir en el ERP.
 - `entradas_arenales` y `despachos_arenales`: sacos de 62,5 kg.

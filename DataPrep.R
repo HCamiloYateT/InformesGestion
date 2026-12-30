@@ -342,6 +342,25 @@ despachos_superiores <- desp_superiores %>%
             SinMarca = sum(SacosFisicos[is.na(Superior)], na.rm = TRUE),
             Total = sum(SacosFisicos, na.rm = TRUE), .groups = "drop")
 
+## Oportunidad logística del mes y del acumulado, digitada por logística
+oportunidad_logistica <- bind_rows(MES = .leer_analitica("ANOPLOGMENSUAL"),
+                                   ACUMULADO = .leer_analitica("ANOPLOGACUM"), .id = "Periodo") %>%
+  select(Periodo, Sucursal, Fecha, Valor)
+
+## Metas del año: despachos en sacos por mes y proporción de preparaciones superiores
+metas_despachos <- CargarDatos("ANMETASDESPACHOS") %>%
+  filter(Item == "DESPACHOS") %>%
+  transmute(Anho = as.numeric(Fecha), Sucursal = LimpiarNombres(Sucursal), MetaMes = Valor / 12) %>%
+  filter(Anho >= year(fecha_ini), Sucursal %in% sucs$Sucursal)
+
+meta_superiores <- CargarDatos("ANMETASUPREMOS") %>%
+  filter(Item == "PORCENTAJE DE SUPREMOS", Sucursal == "TOTAL") %>%
+  slice_max(as.numeric(Fecha), n = 1) %>%
+  pull(Valor)
+
+if (length(meta_superiores) != 1) stop("ANMETASUPREMOS sin una meta única vigente", call. = FALSE)
+if (anyDuplicated(metas_despachos[c("Anho", "Sucursal")])) stop("ANMETASDESPACHOS repite metas", call. = FALSE)
+
 ## Rechazos por producto
 rechazos <- .leer_por_producto("ANRECHAZOSTRL")
 
