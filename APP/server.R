@@ -14,8 +14,33 @@ function(input, output, session) {
 
   # Filtros comunes y vistas ----
   if (.hay_datos) {
-    mes <- shiny::reactive(as.Date(shiny::req(input$FT_Mes)))
+    mes <- shiny::reactive(racafeCore::PrimerDia(as.Date(shiny::req(input$FT_Mes))))
     if ("consolidado" %in% names(secciones)) .consolidado_server("consolidado", mes)
+
+    # Descarga de la vista abierta; Admin no tiene ----
+    vista <- shiny::reactive({
+      id <- input$menu_principal
+      if (!length(id) || !nzchar(id)) id <- names(secciones)[1]
+      if (id %in% intersect(names(secciones), names(.secciones))) id
+    })
+    shiny::observe(racafeForms::racafeToggle("BTN_Descargar", !is.null(vista())))
+    output$BTN_Descargar <- shiny::downloadHandler(
+      filename = function() {
+        sprintf("InformeTrilladoras_%s_%s.xlsx", toupper(substr(vista(), 1, 3)), format(Sys.time(), "%Y%m%d_%H%M%S"))
+      },
+      content = function(file) {
+        shiny::req(vista())
+        sin_fila <- tryCatch(.descargar_informe(vista(), mes(), file), error = function(e) {
+          racafeForms::racafeNotify(session, "No se generó el Excel", type = "error", duration = NULL,
+                                    text = paste("Revise la plantilla:", conditionMessage(e)))
+          stop(e)
+        })
+        if (length(sin_fila)) {
+          faltan <- paste(sub("|", ": ", sin_fila, fixed = TRUE), collapse = "; ")
+          racafeForms::racafeNotify(session, "Excel incompleto", type = "warning", duration = NULL,
+                                    text = paste("La plantilla no tiene fila para:", faltan))
+        }
+      })
   }
 
   # Actualizar: su lógica está por definir ----

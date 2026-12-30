@@ -35,13 +35,19 @@
 ## Los datos que traen su propio total no se suman
 .directo <- function(datos, columna) stats::setNames(datos[[columna]], datos$Sucursal)
 
+## Datos publicados por mes y por acumulado
+.del_periodo <- function(datos, periodo) {
+  tipo <- if (periodo$acumulado) "ACUMULADO" else "MES"
+  datos[datos$Periodo == tipo & datos$Fecha == periodo$mes, ]
+}
+
 .sin_clasificar <- function(x) ifelse(is.na(x), "SIN CLASIFICAR", as.character(x))
 
-## Fila de una tabla: textos con formato y, si la fila se resalta, el color de cada celda
+## Fila de una tabla: valores con su formato y, si la fila se resalta, el color de cada celda
 .fila <- function(concepto, valor, formato = "coma", color = NULL) {
   columnas <- c(.trilladoras, "TOTAL")
   if (!is.null(color)) color <- c(Concepto = "#212529", stats::setNames(rep_len(color, length(columnas)), columnas))
-  list(texto = c(Concepto = concepto, stats::setNames(.formatear(valor[columnas], formato), columnas)), color = color)
+  list(concepto = concepto, valor = valor[columnas], formato = formato, color = color)
 }
 
 ## Los rubros en su orden, aunque estén en cero, y el total. Un rubro nuevo con valor aparece al final
@@ -74,17 +80,16 @@
          .fila("CUMPLIMIENTO %", comprado / presupuesto, "porcentaje", .color_meta(comprado / presupuesto, 1)))
   },
   entradas = function(leer, periodo) list(.fila("TOTAL", .valores(leer(entradas), "Kilos"))),
-  entradas_ind = function(leer, periodo) {
-    tipo <- if (periodo$acumulado) "ACUMULADO" else "MES"
-    del_periodo <- function(datos) datos[datos$Periodo == tipo & datos$Fecha == periodo$mes, ]
-    pareto <- del_periodo(paretos)
-    proveedores <- pareto[pareto$Tipo == "PROVEEDORES", ]
-    origenes <- pareto[pareto$Tipo == "MUNICIPIOS", ]
-    list(.fila("NÚMERO DE PROVEEDORES", .directo(proveedores, "Cantidad")),
-         .fila("PROVEEDORES PARETO", .directo(proveedores, "Pareto")),
-         .fila("SCORE PONDERADO", .directo(del_periodo(score_proveedores), "Score")),
-         .fila("NÚMERO DE MUNICIPIOS", .directo(origenes, "Cantidad")),
-         .fila("MUNICIPIOS PARETO", .directo(origenes, "Pareto")))
+  proveedores = function(leer, periodo) {
+    pareto <- .del_periodo(paretos[paretos$Tipo == "PROVEEDORES", ], periodo)
+    list(.fila("NÚMERO DE PROVEEDORES", .directo(pareto, "Cantidad")),
+         .fila("PROVEEDORES PARETO", .directo(pareto, "Pareto")),
+         .fila("SCORE PONDERADO", .directo(.del_periodo(score_proveedores, periodo), "Score")))
+  },
+  procedencia = function(leer, periodo) {
+    pareto <- .del_periodo(paretos[paretos$Tipo == "MUNICIPIOS", ], periodo)
+    list(.fila("NÚMERO DE MUNICIPIOS", .directo(pareto, "Cantidad")),
+         .fila("MUNICIPIOS PARETO", .directo(pareto, "Pareto")))
   },
   produccion = function(leer, periodo) .filas_detalle(leer(produccion), "Item", .productos),
   despachos = function(leer, periodo) .filas_detalle(leer(despachos), "Item", .productos),
@@ -244,7 +249,9 @@
                     caja("fijos", "Costos fijos (miles de $COP)", "coins"),
                     caja("utilidad", "Utilidad neta (miles de $COP)", "chart-line")),
     seccion("compras", tabla("compras")),
-    seccion("entradas", tabla("entradas"), tabla("entradas_ind", "Indicadores de Entradas")),
+    seccion("entradas", tabla("entradas"),
+      shiny::div(class = "mt-3", shiny::uiOutput(ns("proveedores-tabla"))),
+      shiny::div(class = "mt-3", shiny::uiOutput(ns("procedencia-tabla")))),
     seccion("produccion", tabla("produccion")),
     seccion("despachos", tabla("despachos"),
       tabla("superiores", "Preparaciones Superiores",
@@ -270,6 +277,11 @@
   shiny::moduleServer(id, function(input, output, session) {
     elegida <- shiny::reactiveVal(NULL)
     periodo <- shiny::reactive(.definir_periodo(mes(), shiny::req(input$periodo) == "Acumulado"))
+    ## Universo de los detalles de entradas; el conteo distingue cada apertura
+    universo_proveedores <- shiny::reactiveVal(NULL)
+    universo_procedencia <- shiny::reactiveVal(NULL)
+    .proveedores_server("detalle_proveedores", universo_proveedores, periodo)
+    .procedencia_server("detalle_procedencia", universo_procedencia, periodo)
 
     ## Si hay alguna sección abierta las cierra todas; si no, las abre
     shiny::observeEvent(input$plegar, {
@@ -294,8 +306,22 @@
     caja("fijos", costos_fijos, "Valor", "miles0")
     caja("utilidad", utilidad, "UtNeta", "miles0")
 
-    ## Tablas: costos fijos y utilidad neta abren un detalle al seleccionar un valor
+    ## Tablas: las de esta lista abren un detalle al seleccionar un valor
+    detalle_entradas <- function(titulo, detalle, universo, contenido) {
+      list(titulo = titulo, footer = paste("Seleccione un valor para consultar el", tolower(detalle), "de la columna."),
+           modal_titulo_fn = function(sel) {
+             paste0(detalle, " \u2013 ", .nombre_universo(sel$col), ". ", periodo()$titulo)
+           },
+           modal_pre_fn = function(sel) {
+             universo(list(sucursal = sel$col, apertura = sum(universo()$apertura, 1)))
+           },
+           modal_contenido_fn = function(sel) contenido)
+    }
     detalles <- list(
+      proveedores = detalle_entradas("Indicadores de proveedores", "Detalle de proveedores", universo_proveedores,
+                                     .proveedores_ui(session$ns("detalle_proveedores"))),
+      procedencia = detalle_entradas("Indicadores de procedencia", "Detalle de procedencia", universo_procedencia,
+                                     .procedencia_ui(session$ns("detalle_procedencia"))),
       costos_fijos = list(
         footer = "Seleccione un valor para ver el detalle del rubro.",
         modal_titulo_fn = function(sel) paste0("Costos fijos (miles de $COP): ", sel$id, ", ", sel$col),
@@ -312,7 +338,8 @@
         .tablas_consolidado[[nombre]](function(datos) .en_periodo(datos, p$desde, p$hasta), p)
       })
       datos <- shiny::reactive({
-        textos <- as.data.frame(do.call(rbind, lapply(filas(), `[[`, "texto")), check.names = FALSE)
+        textos <- lapply(filas(), function(x) c(x$concepto, .formatear(x$valor, x$formato)))
+        textos <- stats::setNames(as.data.frame(do.call(rbind, textos)), c("Concepto", .trilladoras, "TOTAL"))
         if (shiny::req(input$detalle) == "Total") textos[c("Concepto", "TOTAL")] else textos
       })
       especificaciones <- .especificaciones(filas)

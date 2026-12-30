@@ -1,10 +1,3 @@
-# Meses del año del último cierre, del más reciente al más antiguo: el año anterior se usa para comparar ----
-.meses_analisis <- function(cierre) {
-  meses <- as.integer(format(cierre, "%m")):1
-  stats::setNames(format(cierre, paste0("%Y-", sprintf("%02d", meses), "-01")),
-                  paste(tools::toTitleCase(meses_es[meses]), format(cierre, "%Y")))
-}
-
 # Periodo de análisis y el mismo periodo del año anterior ----
 .definir_periodo <- function(mes, acumulado) {
   desde <- if (acumulado) racafeCore::PrimerDia(mes, uni = "year") else mes
@@ -17,6 +10,9 @@
 }
 
 .en_periodo <- function(datos, desde, hasta) datos[datos$Fecha >= desde & datos$Fecha <= hasta, ]
+
+# Texto de un control, vacío si aún no tiene valor ----
+.texto <- function(x) if (length(x)) x[[1]] else ""
 
 # Formato numérico corporativo; sin dato se muestra una raya ----
 .formatear <- function(x, formato) ifelse(is.finite(x), racafeShiny::ObtenerFormato(formato)(x), "—")
