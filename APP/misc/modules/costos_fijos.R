@@ -23,6 +23,7 @@
   faltan <- 12 - as.integer(format(periodo$mes, "%m"))
   data.frame(Subgrupo = rownames(valores), valores, row.names = NULL,
              CumpMes = .dividir(valores$Mes, valores$Ppto), CumpAcum = .dividir(valores$Acum, valores$PptoAcum),
+             PptoAnual = valores$PptoAcum + valores$Ppto * faltan,
              CumpProy = .dividir(valores$Acum + valores$Mes * faltan, valores$PptoAcum + valores$Ppto * faltan))
 }
 
@@ -34,18 +35,6 @@
 
 # Presentación ----
 .color_ejecucion <- function(x) ifelse(is.finite(x) & x > .limite_ejecucion, "#C0392B", "#1A7A5E")
-
-## Avance del presupuesto; lo que pasa del 100 % se muestra aparte, en rojo
-.barra_ejecucion <- function(x) {
-  if (!is.finite(x) || x < 0) return(NULL)
-  tramo <- function(ancho, color, texto = NULL) {
-    shiny::div(class = "progress-bar", style = sprintf("width:%.2f%%;background-color:%s;", 100 * ancho, color), texto)
-  }
-  escala <- max(x, 1)
-  shiny::div(class = "progress my-2", role = "img", `aria-label` = paste("Ejecución:", .formatear(x, "porcentaje")),
-    tramo(min(x, 1) / escala, "#6C757D", if (x > 1) "100% del presupuesto"),
-    if (x > 1) tramo((x - 1) / escala, "#C0392B", if (x > 1.1) paste("+", .formatear(x - 1, "porcentaje"))))
-}
 
 ## Barras horizontales, de la mayor a la menor, con su valor al final
 .barras <- function(nombres, valores, textos, ayudas, colores, titulo, porcentaje = TRUE) {
@@ -63,42 +52,33 @@
   plotly::config(grafica, displayModeBar = FALSE)
 }
 
+## Títulos de la tabla y de la descarga, con el mes y el año del periodo
+.titulos_costos <- function(periodo) {
+  corto <- function(x) paste(meses_abrev_es[as.integer(format(x, "%m"))], format(x, "%Y"))
+  mayuscula <- function(x) sub("^(.)", "\\U\\1", x, perl = TRUE)
+  anho <- format(periodo$mes, "%Y")
+  c(Subgrupo = "Subgrupo", Mes = mayuscula(corto(periodo$hasta)), Acum = paste("Acum.", anho),
+    MesAnt = mayuscula(corto(periodo$hasta_ant)), AcumAnt = paste("Acum.", periodo$anho_ant),
+    Ppto = "Ppto. mes", CumpMes = paste("Cump.", corto(periodo$hasta)), CumpAcum = paste("Cump. acum.", anho),
+    PptoAnual = paste("Ppto. anual", anho), CumpProy = paste("Cump. proy.", anho))
+}
+
 # UI ----
 .cajas_costos <- list(ejecutado = c("Costo ejecutado", "coins"), presupuesto = c("Presupuesto", "file-invoice-dollar"),
-                      saldo = c("Saldo presupuestal", "scale-balanced"),
-                      ejecucion = c("Ejecución presupuestal", "gauge-high"))
+                      saldo = c("Saldo del presupuesto", "scale-balanced"),
+                      ejecucion = c("Cumplimiento", "gauge-high"))
 
 .costos_fijos_ui <- function(id) {
   ns <- shiny::NS(id)
-  ordenes <- c("Orden original" = "original", "Mayor costo" = "costo", "Mayor ejecución" = "ejecucion")
-  compacto <- function(x) htmltools::tagAppendAttributes(x, class = "mb-0")
-  shiny::tagList(
-    racafeForms::racafeActionBar(
-      left = shiny::uiOutput(ns("contexto")),
-      right = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;",
-        .botones(ns("corte"), c("Acumulado", "Mes")),
-        racafeForms::racafeButton("restablecer", "Restablecer", variant = "secondary", ns = ns))),
-    .cajas_ui(ns, .cajas_costos),
-    shiny::uiOutput(ns("resumen"), class = "mb-3"),
+  .detalle_ui(ns, .cajas_costos,
+    shiny::tagList(.buscador(ns, "Buscar subgrupo"), .botones(ns("ejecucion"), c("Todos", "Con ejecución"))),
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       shiny::tabPanel("Detalle por subgrupo", value = "detalle",
-        shiny::div(class = "d-flex flex-wrap align-items-center my-3", style = "gap:10px;",
-          compacto(racafeForms::racafeInputText("buscar", NULL, placeholder = "Buscar subgrupo", width = "240px",
-                                                ns = ns)),
-          compacto(racafeForms::racafeInputSelect("orden", NULL, choices = ordenes, selected = "original",
-                                                  uppercase = FALSE, width = "200px", ns = ns)),
-          shiny::div(compacto(racafeForms::racafeInputCheckbox("ocultar", "Ocultar subgrupos sin ejecución", ns = ns))),
-          shiny::uiOutput(ns("copiar"), class = "ml-auto")),
-        shiny::div(style = "overflow-x:auto;",
-          racafeModulos::TablaVancouverUI(ns("tabla"), searchable = FALSE, descargable = FALSE, sortable = FALSE))),
+        shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("tabla")))),
       shiny::tabPanel("Composición", value = "composicion",
         plotly::plotlyOutput(ns("composicion"), height = "auto"), shiny::uiOutput(ns("composicion_nota"))),
       shiny::tabPanel("Cumplimiento", value = "cumplimiento",
-        plotly::plotlyOutput(ns("cumplimiento"), height = "auto"), shiny::uiOutput(ns("cumplimiento_nota")))),
-    racafeForms::racafeNoticeList(variant = "footnote", items = c(
-      "Valores en miles de COP. Presupuesto anual de costos fijos repartido por igual en los doce meses.",
-      paste("El saldo es presupuesto menos ejecutado: positivo es presupuesto sin ejecutar y negativo, exceso.",
-            "En rojo, la ejecución que pasa del 101%."))))
+        plotly::plotlyOutput(ns("cumplimiento"), height = "auto"), shiny::uiOutput(ns("cumplimiento_nota")))))
 }
 
 # Server ----
@@ -108,24 +88,18 @@
       elegido <- shiny::req(universo())
       .detalle_costos_fijos(periodo(), elegido$rubro, elegido$sucursal)
     })
-    acumulado <- shiny::reactive(!identical(input$corte, "Mes"))
-    corte <- shiny::reactive(.definir_periodo(periodo()$mes, acumulado()))
-    datos <- shiny::reactive(.corte_costos(shiny::req(detalle()), acumulado()))
-    subgrupos <- shiny::reactive(datos()[datos()$Subgrupo != "TOTAL", ])
-    total <- shiny::reactive(datos()[datos()$Subgrupo == "TOTAL", ])
+    corte <- shiny::reactive(.corte_costos(shiny::req(detalle()), periodo()$acumulado))
+    total <- shiny::reactive(corte()[corte()$Subgrupo == "TOTAL", ])
     buscar <- shiny::debounce(shiny::reactive(input$buscar), 300)
 
-    output$contexto <- racafeShiny::racafeRenderUI(.contexto(
-      Grupo = if (universo()$rubro == "TOTAL") "Todos los grupos" else universo()$rubro,
-      Sucursal = .nombre_universo(universo()$sucursal), Periodo = corte()$titulo))
-
-    shiny::observeEvent(input$restablecer, {
-      shinyWidgets::updateRadioGroupButtons(session, "corte", selected = "Acumulado")
-      shiny::updateTextInput(session, "buscar", value = "")
-      racafeForms::racafeUpdateSelect(session, "orden", selected = "original")
-      shiny::updateCheckboxInput(session, "ocultar", value = FALSE)
-      shiny::updateTabsetPanel(session, "pestana", selected = "detalle")
+    ## Los filtros eligen las filas de la tabla, las gráficas y la descarga; no cambian el total ni las cajas
+    filtradas <- shiny::reactive({
+      datos <- corte()
+      datos$Subgrupo != "TOTAL" & .contiene(buscar(), datos$Subgrupo) &
+        (.texto(input$ejecucion) != "Con ejecución" | datos$Valor != 0)
     })
+    visibles <- shiny::reactive(detalle()[filtradas() | detalle()$Subgrupo == "TOTAL", ])
+    subgrupos <- shiny::reactive(corte()[filtradas(), ])
 
     .cajas_server(names(.cajas_costos), shiny::reactive({
       if (is.null(detalle())) return(NULL)
@@ -133,69 +107,35 @@
       list(ejecutado = .formatear(x$Valor, "miles"), presupuesto = .formatear(x$Presupuesto, "miles"),
            saldo = .formatear(x$Presupuesto - x$Valor, "miles"),
            ejecucion = .resaltar(.porcentaje(x$Cumplimiento), .color_ejecucion(x$Cumplimiento)))
-    }))
-    output$resumen <- racafeShiny::racafeRenderUI({
-      if (is.null(detalle())) return(racafeForms::racafeNoticeList("No hay costos ni presupuesto en el periodo."))
+    }), shiny::reactive({
       x <- total()
-      variacion <- x$Valor - x$Anterior
-      shiny::tagList(
-        .barra_ejecucion(x$Cumplimiento),
-        shiny::div(class = "text-muted mt-2", sprintf(
-          "%s: %s. Variación: %s (%s).", corte()$titulo_ant, .formatear(x$Anterior, "miles"),
-          .con_signo(variacion), .porcentaje(.dividir(variacion, x$Anterior)))))
-    })
+      anual <- utils::tail(detalle(), 1)
+      list(ejecutado = .nota_anterior(x$Valor, x$Anterior, periodo(), "miles"),
+           presupuesto = paste("Anual:", .formatear(anual$PptoAnual, "miles")),
+           saldo = if (x$Presupuesto >= x$Valor) "Sin ejecutar" else "Exceso sobre el presupuesto",
+           ejecucion = paste("Proyectado al cierre del año:", .porcentaje(anual$CumpProy)))
+    }))
 
-    ## Detalle: los filtros no cambian el total ni los indicadores
-    visibles <- shiny::reactive({
-      tabla <- shiny::req(detalle())
-      filas <- tabla$Subgrupo != "TOTAL"
-      texto <- toupper(trimws(.texto(buscar())))
-      if (nzchar(texto)) filas <- filas & grepl(texto, toupper(tabla$Subgrupo), fixed = TRUE)
-      if (isTRUE(input$ocultar)) filas <- filas & datos()$Valor != 0
-      orden <- switch(.texto(input$orden), costo = order(-datos()$Valor), ejecucion = order(-datos()$Cumplimiento),
-                      seq_len(nrow(tabla)))
-      tabla[c(orden[filas[orden]], nrow(tabla)), ]
-    })
-    titulos <- shiny::reactive({
-      corto <- function(x) {
-        nombre <- paste(meses_abrev_es[as.integer(format(x, "%m"))], format(x, "%Y"))
-        sub("^(.)", "\\U\\1", nombre, perl = TRUE)
-      }
-      anual <- .definir_periodo(periodo()$mes, TRUE)
-      anho <- format(anual$hasta, "%Y")
-      c(Subgrupo = "Subgrupo", Mes = corto(anual$hasta), Acum = paste("Acum.", anho), MesAnt = corto(anual$hasta_ant),
-        AcumAnt = paste("Acum.", anual$anho_ant), Ppto = "Presupuesto mes",
-        CumpMes = paste("Cump.", corto(anual$hasta)), CumpAcum = paste("Cump. acum.", anho),
-        CumpProy = paste("Cump. proy.", anho))
-    })
-    textos <- shiny::reactive({
-      tabla <- visibles()[names(titulos())]
-      es_cumplimiento <- startsWith(names(tabla), "Cump")
-      tabla[-1] <- Map(.formatear, tabla[-1], ifelse(es_cumplimiento, "porcentaje", "miles")[-1])
-      tabla
-    })
+    ## Detalle
     estilo <- function(valor, indice, columna) {
-      if (columna %in% c("MesAnt", "AcumAnt")) return(list(color = "#6C757D"))
-      x <- visibles()[[columna]][indice]
-      if (startsWith(columna, "Cump") && is.finite(x)) {
-        list(color = .color_ejecucion(x), fontWeight = if (x > .limite_ejecucion) "bold")
+      negrilla <- if (visibles()$Subgrupo[indice] == "TOTAL") "bold"
+      if (columna %in% c("MesAnt", "AcumAnt")) return(list(color = "#6C757D", fontWeight = negrilla))
+      if (startsWith(columna, "Cump") && is.finite(valor)) {
+        return(list(color = .color_ejecucion(valor), fontWeight = if (valor > .limite_ejecucion) "bold" else negrilla))
       }
+      list(fontWeight = negrilla)
     }
+    columnas <- names(.titulos_costos(.definir_periodo(fecha_ej, TRUE)))
     # Las columnas cambian de título con el periodo: el encabezado se pone al dibujar la tabla
-    especificaciones <- stats::setNames(rep(list(list(style = estilo)), 9),
-      c("Subgrupo", "Mes", "Acum", "MesAnt", "AcumAnt", "Ppto", "CumpMes", "CumpAcum", "CumpProy"))
-    racafeModulos::TablaVancouver("tabla", data = textos, col_specs = especificaciones,
-      etiquetas_fn = function(x) as.list(titulos()[x]), id_col = "Subgrupo", sortable = FALSE, searchable = FALSE,
-      descargable = FALSE, page_size = 500, tabla_fn = function(...) .tabla_base(..., min_width = "900px"),
-      footer = shiny::reactive({
-        ocultos <- nrow(shiny::req(detalle())) - nrow(visibles())
-        if (ocultos > 0) sprintf("%s subgrupos no se muestran por los filtros; el TOTAL los incluye.", ocultos)
-      }))
-    output$copiar <- racafeShiny::racafeRenderUI({
-      contenido <- apply(rbind(unname(titulos()), as.matrix(textos())), 1, paste, collapse = "\t")
-      racafeForms::racafeCopyButton("copia", "Copiar tabla", ns = session$ns,
-                                    text = paste(c("Miles de COP", contenido), collapse = "\n"))
-    })
+    especificaciones <- sapply(columnas, function(x) {
+      tipo <- if (x == "Subgrupo") "texto" else if (startsWith(x, "Cump")) "porcentaje" else "miles"
+      .especificar(NULL, tipo, align = if (x == "Subgrupo") "left" else "right", style = estilo)
+    }, simplify = FALSE)
+    racafeModulos::TablaVancouver("tabla", data = shiny::reactive(visibles()[columnas]), col_specs = especificaciones,
+      etiquetas_fn = function(x) as.list(.titulos_costos(periodo())[x]), id_col = "Subgrupo", searchable = FALSE,
+      descargable = FALSE, page_size = 500, tabla_fn = function(...) .tabla_base(..., min_width = "1000px"),
+      footer = shiny::reactive(sprintf("Se muestran %s de %s subgrupos; el total los incluye todos.",
+                                       sum(filtradas()), nrow(detalle()) - 1)))
 
     ## Composición: participación de cada subgrupo en el total; con total cero, sus valores
     output$composicion <- racafeShiny::racafeRenderPlotly({
@@ -206,15 +146,15 @@
       con_parte <- all(is.finite(parte))
       texto <- paste0(.formatear(x$Valor, "miles0"), if (con_parte) paste0(" (", .porcentaje(parte), ")"))
       .barras(x$Subgrupo, if (con_parte) parte else x$Valor / 1000, texto,
-              paste0(x$Subgrupo, "<br>", corte()$titulo, "<br>", texto), ifelse(x$Valor < 0, "#C0392B", "#25658A"),
-              if (con_parte) "Participación en el costo ejecutado" else "Miles de COP", con_parte)
+              paste0(x$Subgrupo, "<br>", periodo()$titulo, "<br>", texto), ifelse(x$Valor < 0, "#C0392B", "#25658A"),
+              if (con_parte) "Participación en el costo ejecutado" else "Miles de $COP", con_parte)
     })
-    output$composicion_nota <- racafeShiny::racafeRenderUI(racafeForms::racafeNoticeList(variant = "footnote",
-      items = c("La participación es sobre el total del grupo. Los subgrupos sin ejecución no se grafican.",
-      if (total()$Valor <= 0) "El total no es positivo: la participación no aplica y se muestran los valores.",
-      if (any(subgrupos()$Valor < 0)) {
-        "Hay reversos contables: van a la izquierda de cero y las demás participaciones pueden sumar más de 100%."
-      })))
+    output$composicion_nota <- racafeShiny::racafeRenderUI({
+      notas <- c("Participación sobre el total del rubro. No se grafican los subgrupos sin ejecución.",
+        if (total()$Valor <= 0) "El total no es positivo: la participación no aplica y se muestran los valores.",
+        if (any(subgrupos()$Valor < 0)) "Los reversos contables van a la izquierda de cero.")
+      .nota(notas)
+    })
 
     ## Cumplimiento: solo se grafica lo que tiene presupuesto; el resto se informa
     output$cumplimiento <- racafeShiny::racafeRenderPlotly({
@@ -231,15 +171,24 @@
                      xaxis = list(range = c(min(0, 1.2 * x$Cumplimiento), 1.2 * max(1, x$Cumplimiento))))
     })
     output$cumplimiento_nota <- racafeShiny::racafeRenderUI({
-      x <- subgrupos()[!is.finite(subgrupos()$Cumplimiento), ]
-      gasto <- x[x$Valor != 0, ]
-      racafeForms::racafeNoticeList(variant = "footnote", items = c(
-        sprintf("Cumplimiento proyectado al cierre de %s: %s. Repite el mes de análisis en los meses que faltan.",
-                format(periodo()$mes, "%Y"), .porcentaje(utils::tail(detalle()$CumpProy, 1))),
-        "La línea punteada marca el 100% del presupuesto.",
-        if (nrow(gasto)) paste("Gasto sin presupuesto:", paste0(
-          gasto$Subgrupo, " (", .formatear(gasto$Valor, "miles"), ")", collapse = "; ")),
-        if (any(x$Valor == 0)) paste("Sin presupuesto ni ejecución:", toString(x$Subgrupo[x$Valor == 0]))))
+      x <- subgrupos()[!is.finite(subgrupos()$Cumplimiento) & subgrupos()$Valor != 0, ]
+      .nota("La línea punteada marca el 100% del presupuesto. En rojo, lo que pasa del 101%.",
+            if (nrow(x)) paste("Costo sin presupuesto:", paste0(x$Subgrupo, " (", .formatear(x$Valor, "miles"), ")",
+                                                                collapse = "; ")))
     })
+
+    ## Descarga: valores en pesos
+    output$excel <- shiny::downloadHandler(
+      filename = function() .nombre_archivo("CostosFijos", universo()$sucursal),
+      content = function(file) {
+        titulos <- .titulos_costos(periodo())
+        es_cumplimiento <- startsWith(names(titulos), "Cump")
+        titulos[-1] <- paste(titulos, ifelse(es_cumplimiento, "(%)", "($COP)"))[-1]
+        .guardar_excel(list(Subgrupos = stats::setNames(visibles()[names(titulos)], titulos),
+          Nota = .nota_excel(periodo(), universo()$sucursal, paste("Rubro:", universo()$rubro),
+            paste("Subgrupos:", input$ejecucion), paste("Búsqueda:", .texto(buscar())),
+            "El total incluye todos los subgrupos.",
+            "El cumplimiento proyectado repite el mes de análisis en los meses que faltan del año.")), file)
+      })
   })
 }

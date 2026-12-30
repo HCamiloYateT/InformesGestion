@@ -1,0 +1,133 @@
+# Estructura común de los detalles del Consolidado ----
+# Todos llevan, en este orden: cajas con nota, filtros a la izquierda, descarga a la derecha y contenido.
+# Usan el periodo elegido en la vista y se descargan en Excel con una hoja de notas
+
+# Datos ----
+## Registros del periodo de una sucursal o de todas las trilladoras
+.universo <- function(datos, periodo, sucursal) {
+  datos <- .en_periodo(datos, periodo$desde, periodo$hasta)
+  datos[sucursal == "TOTAL" | datos$Sucursal == sucursal, ]
+}
+
+# El umbral es el de .pareto() en DataPrep.R
+.umbral_pareto <- 0.81
+## Ordena de mayor a menor y agrega participación, acumulado y Pareto; los empates van en orden alfabético
+.clasificar <- function(datos) {
+  datos <- datos[order(-datos$Kilos, datos$Origen, method = "radix"), ]
+  total <- sum(datos$Kilos)
+  datos$Participacion <- if (total > 0) datos$Kilos / total else rep(NA_real_, nrow(datos))
+  datos$Acumulado <- cumsum(datos$Participacion)
+  datos$Pareto <- ifelse(seq_len(nrow(datos)) <= sum(datos$Acumulado < .umbral_pareto, na.rm = TRUE), "Sí", "No")
+  datos
+}
+
+# UI ----
+.nombre_universo <- function(sucursal) if (sucursal == "TOTAL") "Todas las trilladoras" else sucursal
+
+.titulo_detalle <- function(nombre, periodo, ...) {
+  # Dentro de una etiqueta, interactions.js no cambia las mayúsculas del rubro
+  shiny::span(paste0("Detalle de ", nombre, " \u2013 ", paste(c(...), collapse = ", "), ". ", periodo$titulo))
+}
+
+## `cajas` trae el título y el icono de cada una
+.detalle_ui <- function(ns, cajas, filtros, ...) {
+  shiny::tagList(
+    shiny::fluidRow(lapply(names(cajas), function(x) {
+      shiny::column(12, class = "col-md-6 col-lg-3", racafeModulos::cajaValor_ui(ns(x), icono = cajas[[x]][[2]],
+        texto = cajas[[x]][[1]], mostrar_boton = FALSE, compact = TRUE,
+        footer = shiny::textOutput(ns(paste0(x, "_nota")), inline = TRUE)))
+    })),
+    racafeForms::racafeActionBar(
+      left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;", filtros),
+      right = shiny::tagAppendAttributes(`aria-label` = "Descargar en Excel",
+        racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md",
+                                          ns = ns))),
+    shiny::uiOutput(ns("vacio")),
+    ...)
+}
+
+.buscador <- function(ns, texto) {
+  htmltools::tagAppendAttributes(class = "mb-0", racafeForms::racafeInputText(
+    "buscar", NULL, placeholder = texto, width = "260px", ns = ns))
+}
+
+## Nota con el tamaño de las notas de las tablas
+.nota <- function(...) racafeForms::racafeNoticeList(c(...), variant = "footnote", font_size = 11)
+
+## Tabla de un detalle; el buscador, los filtros y la descarga son los del detalle
+.tabla_ui <- function(id, titulo = NULL, footer = NULL) {
+  racafeModulos::TablaVancouverUI(id, titulo, footer = footer, searchable = FALSE, descargable = FALSE)
+}
+
+# Server ----
+## `valores` y `notas` traen los textos de las cajas ya con formato, o NULL si no hay registros
+.cajas_server <- function(nombres, valores, notas) {
+  output <- shiny::getDefaultReactiveDomain()$output
+  lapply(nombres, function(x) {
+    racafeModulos::cajaValor_server(x, shiny::reactive(valores()[[x]]), formato = "coma",
+                                    formatear = function(valor) if (length(valor)) valor else "\u2014")
+    output[[paste0(x, "_nota")]] <- shiny::renderText(if (!is.null(valores())) notas()[[x]])
+  })
+  output$vacio <- racafeShiny::racafeRenderUI(
+    if (is.null(valores())) racafeForms::racafeNoticeList("No hay registros en el periodo."))
+}
+
+## Valor del mismo periodo del año anterior y su variación
+.nota_anterior <- function(valor, anterior, periodo, formato = "coma") {
+  variacion <- .dividir(valor - anterior, anterior)
+  paste0(periodo$anho_ant, ": ", .formatear(anterior, formato),
+         if (is.finite(variacion)) paste0(" (", .con_signo(variacion, "porcentaje"), ")"))
+}
+
+.anterior <- function(datos, periodo, sucursal, columna = "Valor") {
+  .valores(.en_periodo(datos, periodo$desde_ant, periodo$hasta_ant), columna)[[sucursal]]
+}
+
+.contiene <- function(texto, ...) {
+  texto <- toupper(trimws(.texto(texto)))
+  Reduce(`|`, lapply(list(...), function(x) grepl(texto, toupper(x), fixed = TRUE)))
+}
+
+.nombre_archivo <- function(prefijo, sucursal) {
+  sprintf("%s_%s_%s.xlsx", prefijo, gsub(" ", "", .clave(.nombre_universo(sucursal))),
+          format(Sys.time(), "%Y%m%d_%H%M%S"))
+}
+
+## Libro con una tabla por hoja; los porcentajes quedan como números
+.guardar_excel <- function(hojas, archivo) {
+  wb <- openxlsx2::wb_workbook()
+  for (hoja in names(hojas)) {
+    datos <- hojas[[hoja]]
+    wb$add_worksheet(hoja)$add_data(hoja, datos, na.strings = "")
+    wb$add_font(hoja, openxlsx2::wb_dims(rows = 1, cols = seq_along(datos)), bold = TRUE)
+    for (columna in names(datos)[vapply(datos, is.numeric, NA)]) {
+      if (nrow(datos)) wb$add_numfmt(hoja, openxlsx2::wb_dims(x = datos, cols = columna, select = "data"),
+                                     if (grepl("%", columna)) "0.00%" else "#,##0")
+    }
+    wb$set_col_widths(hoja, seq_along(datos), widths = "auto")
+  }
+  openxlsx2::wb_save(wb, archivo)
+}
+
+.nota_excel <- function(periodo, sucursal, ...) {
+  data.frame(Nota = c(paste("Sucursal:", .nombre_universo(sucursal)), paste("Periodo:", periodo$titulo), ...))
+}
+
+# Tablas ----
+## Columna de una tabla: los valores conservan su tipo para ordenar y se les da formato al dibujar
+.especificar <- function(nombre, tipo = "texto", ...) {
+  formato <- c(kilos = "coma", porcentaje = "porcentaje", miles = "miles")[tipo]
+  celda <- if (!is.na(formato)) list(cell = function(valor, ...) .formatear(valor, formato))
+  c(list(name = nombre), celda, list(...))
+}
+.marca_pareto <- function(valor, ...) if (identical(valor, "Sí")) list(color = "#1A7A5E", fontWeight = "bold")
+
+## Filtro por condición Pareto
+.selector_pareto <- function(id) .botones(id, c("Todos", "Pareto", "No Pareto"))
+.filtrar_pareto <- function(datos, condicion) {
+  if (.texto(condicion) %in% c("", "Todos")) datos else datos[(datos$Pareto == "Sí") == (condicion == "Pareto"), ]
+}
+
+.nota_pareto <- function(datos) {
+  paste("Concentran", .porcentaje(sum(datos$Participacion[datos$Pareto == "Sí"])), "de los kilos")
+}

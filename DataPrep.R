@@ -222,7 +222,8 @@ res_diario <- ConsultaSistema("cafesys",
                               ) %>%
   left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
-  mutate(Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"))
+  mutate(Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
+         Pergamino = ifelse(TipCaf %in% 1 & CalCod %in% 1, "PERGAMINO SECO", "OTROS"))
 
 if (!all(c("COMPRAS", "ENTRADAS") %in% res_diario$TMoDes)) stop("RESDIA sin compras o sin entradas", call. = FALSE)
 
@@ -251,8 +252,8 @@ municipios <- CargarDatos("ANDIVIPOLA") %>%
 scores <- read_excel("Scores.xlsx") %>% transmute(Proveedor = LimpiarNombres(PerRazSoc), Score)
 
 ## Entradas por proveedor o asociado y municipio
-# Tiquetes activos con el peso del resumen diario: neto sin impurezas más el ajuste
-entradas_origen <- ConsultaSistema("cafesys",
+# RESDIA no guarda el origen: los tiquetes activos solo dicen cómo se reparten sus kilos
+tiquetes <- ConsultaSistema("cafesys",
                                    sprintf("SELECT SucCod, PrvNit, AsoCed, RegCiuC AS CodMun, TipCaf, CalCod,
                                                    YEAR(RegFchEnt) AS Anho, MONTH(RegFchEnt) AS Mes,
                                                    SUM(RegKlsBru - RegTarEmp - RegTarBru - COALESCE(RegKlsRec, 0) +
@@ -276,14 +277,32 @@ entradas_origen <- ConsultaSistema("cafesys",
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
   left_join(personas, by = "PerCod", relationship = "many-to-one") %>%
   group_by(Sucursal, Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
-           Pergamino = ifelse(TipCaf == 1 & CalCod == 1, "PERGAMINO SECO", "OTROS"),
+           Pergamino = ifelse(TipCaf %in% 1 & CalCod %in% 1, "PERGAMINO SECO", "OTROS"),
            Identificacion = sprintf("%.0f", PerCod),
            Proveedor = coalesce(PerRazSoc, paste("SIN NOMBRE", PerCod)), CodMun) %>%
   summarise(Kilos = sum(Kilos, na.rm = TRUE), .groups = "drop") %>%
+  filter(Kilos > 0)
+
+if (!nrow(tiquetes)) stop("REGTRN sin entradas en el periodo", call. = FALSE)
+
+# Reparto por sucursal, mes y calidad. Los kilos de RESDIA sin ningún tiquete quedan como SIN TIQUETE
+entradas_origen <- res_diario %>%
+  filter(TMoDes == "ENTRADAS", Sucursal != "ARENALES") %>%
+  group_by(Sucursal, Fecha, Calidad, Pergamino) %>%
+  summarise(Resumen = sum(KilosEntrada, na.rm = TRUE), .groups = "drop") %>%
+  filter(Resumen != 0) %>%
+  left_join(tiquetes, by = c("Sucursal", "Fecha", "Calidad", "Pergamino"), relationship = "one-to-many") %>%
+  group_by(Sucursal, Fecha, Calidad, Pergamino) %>%
+  mutate(Kilos = Resumen * coalesce(Kilos / sum(Kilos), 1)) %>%
+  ungroup() %>%
+  mutate(across(c(Identificacion, Proveedor), ~ coalesce(.x, "SIN TIQUETE"))) %>%
+  select(-Resumen) %>%
   left_join(municipios, by = "CodMun", relationship = "many-to-one") %>%
   left_join(scores, by = "Proveedor", relationship = "many-to-one")
 
-if (!nrow(entradas_origen)) stop("REGTRN sin entradas en el periodo", call. = FALSE)
+if (abs(sum(entradas_origen$Kilos) - sum(entradas$Kilos)) > 1) {
+  stop("Las entradas por origen no suman lo mismo que RESDIA", call. = FALSE)
+}
 
 ## Paretos del mes y del acumulado, por sucursal y total de trilladoras
 origen_periodos <- entradas_origen %>%
@@ -455,9 +474,9 @@ superiores <- desp_superiores %>%
   summarise(Sacos = sum(SacosFisicos, na.rm = TRUE), UltimoMes = max(Fecha), .groups = "drop") %>%
   arrange(!is.na(Superior), desc(Sacos))
 
-## Participación de superiores en los despachos
+## Participación de superiores en los despachos, por preparación y defecto
 despachos_superiores <- desp_superiores %>%
-  group_by(Sucursal, Fecha) %>%
+  group_by(Sucursal, Fecha, MrcNom, MCNom, NomPre, DefNom, Superior) %>%
   summarise(Superiores = sum(SacosFisicos[Superior %in% 1], na.rm = TRUE),
             SinMarca = sum(SacosFisicos[is.na(Superior)], na.rm = TRUE),
             Total = sum(SacosFisicos, na.rm = TRUE), .groups = "drop")
@@ -487,23 +506,15 @@ rechazos <- .leer_por_producto("ANRECHAZOSTRL")
 ## Reclamos por producto
 reclamos <- .leer_por_producto("ANRECLAMOSTRL")
 
-message(sprintf("Compras: %.0f kg. Entradas: %.0f kg en RESDIA y %.0f kg en REGTRN (%.0f%% con score)",
-                sum(compras$Kilos), sum(entradas$Kilos), sum(entradas_origen$Kilos),
-                100 * sum(entradas_origen$Kilos[!is.na(entradas_origen$Score)]) / sum(entradas_origen$Kilos)))
-message("Entradas de ", year(fecha_ej), " en kg, resumen diario y tiquetes:\n",
-        paste(capture.output(bind_rows(RESDIA = entradas, REGTRN = entradas_origen, .id = "Fuente") %>%
-                               filter(year(Fecha) == year(fecha_ej)) %>%
-                               group_by(Sucursal) %>%
-                               summarise(Resumen = sum(Kilos[Fuente == "RESDIA"]),
-                                         Tiquetes = sum(Kilos[Fuente == "REGTRN"]),
-                                         Diferencia = Tiquetes - Resumen) %>%
-                               as.data.frame() %>%
-                               print(row.names = FALSE, width = 200)), collapse = "\n"))
+message(sprintf("Compras: %.0f kg. Entradas: %.0f kg (%.0f%% con score y %.0f kg sin tiquete). Tiquetes: %.0f kg",
+                sum(compras$Kilos), sum(entradas$Kilos),
+                100 * sum(entradas_origen$Kilos[!is.na(entradas_origen$Score)]) / sum(entradas_origen$Kilos),
+                sum(entradas_origen$Kilos[entradas_origen$Proveedor == "SIN TIQUETE"]), sum(tiquetes$Kilos)))
 message(sprintf("Sacos: %.0f producidos, %.0f despachados y %.0f despachados sin producto",
                 sum(produccion$Valor), sum(despachos$Valor), sum(despachos$Valor[despachos$Item == "SIN PRODUCTO"])))
 message(sprintf("Rechazos: %.0f. Reclamos: %.0f. Preparaciones sin marca: %d",
                 sum(rechazos$Valor), sum(reclamos$Valor), sum(is.na(superiores$Superior))))
-rm(res_diario, municipios, scores, origen_periodos, score_periodos, tras_arenales, movimientos,
+rm(res_diario, tiquetes, municipios, scores, origen_periodos, score_periodos, tras_arenales, movimientos,
    traslados, desp_trilladoras, maestro_superiores, desp_superiores)
 
 # Contabilidad ----

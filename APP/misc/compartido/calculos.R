@@ -25,12 +25,8 @@
 .porcentaje <- function(x) ifelse(is.finite(x), .formatear(x, "porcentaje"), "No aplica")
 .con_signo <- function(x, formato = "miles") paste0(ifelse(is.finite(x) & x > 0, "+", ""), .formatear(x, formato))
 
-# Textos de los detalles ----
+# Texto con color ----
 .resaltar <- function(texto, color) shiny::span(style = paste0("color:", color, ";"), texto)
-.contexto <- function(...) {
-  datos <- c(...)
-  shiny::div(class = "text-muted", paste(c(paste0(names(datos), ": ", datos), "Miles de COP"), collapse = " | "))
-}
 
 # Color por cumplimiento: verde si cumple la meta, rojo si no y ámbar entre la meta y el límite ----
 .color_meta <- function(x, meta, menor = FALSE, limite = meta) {

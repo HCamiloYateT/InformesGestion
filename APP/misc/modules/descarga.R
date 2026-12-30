@@ -6,7 +6,7 @@
 ## Sección de cada tabla en las plantillas y rótulos distintos a los de la vista; NA no se descarga.
 ## Los conceptos que comparten rótulo se suman y "SECCIÓN|RÓTULO" envía la fila a otra sección
 .destinos <- list(
-  compras = c(seccion = "COMPRAS"),
+  compras = c(seccion = "COMPRAS", "% DE CUMPLIMIENTO" = "CUMPLIMIENTO %"),
   entradas = c(seccion = "ENTRADAS", "TOTAL" = "ENTRADAS REALIZADAS"),
   proveedores = c(seccion = "ENTRADAS"),
   procedencia = c(seccion = "ENTRADAS", "MUNICIPIOS PARETO" = "NÚMERO DE PARETO"),
@@ -21,10 +21,10 @@
   costos_fijos = c(seccion = "COSTOS FIJOS", "TOTAL" = "TOTAL COSTOS GESTIONABLES"),
   costos_variables = c(seccion = "VARIABLES MOVILIZACIÓN",
                        "ENERGÍA (KW)" = "VARIABLES ENERGÍA|KW CONSUMIDOS",
-                       "COSTO DE ENERGÍA (MILES $COP)" = "VARIABLES ENERGÍA|COSTOS DE ENERGÍA",
+                       "COSTO DE ENERGÍA (MILES DE $COP)" = "VARIABLES ENERGÍA|COSTOS DE ENERGÍA",
                        "KW POR SACO" = "VARIABLES ENERGÍA|KW POR SACO",
                        "NÚMERO DE MOVILIZADORES" = "MOVILIZADORES",
-                       "COSTO DE MOVILIZACIÓN (MILES $COP)" = "COSTOS DE MOVILIZACIÓN",
+                       "COSTO DE MOVILIZACIÓN (MILES DE $COP)" = "COSTOS DE MOVILIZACIÓN",
                        "COSTO DE MOVILIZACIÓN POR SACO ($COP)" = "COSTOS DE MOVILIZACIÓN POR SACO"),
   ut_operacional = c(seccion = "UTILIDAD OPERACIONAL", "TOTAL" = "UTILIDAD OPERACIONAL"),
   otros_ingresos = c(seccion = "OTROS INGRESOS", "TOTAL" = "OTROS INGRESOS"),
