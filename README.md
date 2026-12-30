@@ -28,6 +28,14 @@ Los valores de "Indicadores de proveedores" y de "Indicadores de procedencia" ab
   dibujan, pero siguen en la tabla, y su volumen se informa debajo del mapa.
 - La intensidad del calor es proporcional a los kilos y usa como máximo el mayor municipio del universo.
 
+## Detalle de costos fijos y de utilidad neta
+
+- `costos_fijos.R`: ejecución del presupuesto, año anterior, composición y cumplimiento por subgrupo. Abre siempre en el
+  acumulado. La proyección repite el mes de análisis en los que faltan del año. Pasa a rojo desde el 101%.
+- `utilidad_neta.R`: cascada, estado de resultados y comparación entre trilladoras. Todo sale de `.resultado_pyg()`, que
+  toma los valores de `utilidad` y resta los costos una sola vez.
+- Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
+
 ## Descarga en Excel
 
 El botón del encabezado descarga la vista abierta en su plantilla de `APP/data`: `PlantillaAcumulado.xlsx` para el
