@@ -1,4 +1,4 @@
-# Encabezado: identidad y acciones a la izquierda, menús a la derecha ----
+# Encabezado: identidad y botón de actualizar ----
 header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
   controlbarIcon = shiny::icon("gears"),
   # Solo el logo enlaza al portal; dashboardBrand() enlazaría también el título.
@@ -14,12 +14,4 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
       shiny::tagAppendAttributes(
         racafeForms::racafeButton("BTN_Actualizar", NULL, icon = "sync", variant = "ghost", size = "md",
                                   title = "Actualizar"),
-        `aria-label` = "Actualizar"),
-      shiny::tagAppendAttributes(
-        racafeForms::racafeButton("BTN_Descargar", NULL, icon = "download", variant = "ghost", size = "md"),
-        title = "Descargar registros", `aria-label` = "Descargar registros"),
-      shiny::tagAppendAttributes(
-        racafeForms::racafeButton("BTN_Ayuda", NULL, icon = "circle-question", variant = "ghost", size = "md",
-                                  title = "Ayuda"),
-        `aria-label` = "Ayuda"))),
-  rightUi = racafeModulos::MenuHeaderUI("menu_avisos", icon = shiny::icon("bell"), title = "Avisos"))
+        `aria-label` = "Actualizar"))))
