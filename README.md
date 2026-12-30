@@ -7,6 +7,9 @@ Cada sesión usa `session$user` y `session$groups`. Analítica, Control Interno,
 Talento Humano y Calidad ven el consolidado y las ocho sucursales. Cada grupo Trilladora
 agrega su sucursal. Los grupos desconocidos no conceden permisos.
 
+La sección Admin solo aparece para los administradores: el grupo Analítica y los usuarios de
+`.usuarios_admin`, en `APP/misc/config/parametros.R`.
+
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
 La aplicación solo construye vistas autorizadas y aún no consulta datos.
@@ -16,7 +19,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 - `DataPrep.R`: preparación de los maestros.
 - `APP/misc/config`: título, sucursales y grupos con acceso global.
 - `APP/misc/compartido`: identidad y permisos de la sesión.
-- `APP/misc/modules`: vista de los informes.
+- `APP/misc/modules`: vistas de los informes y de Admin.
 - `APP/misc/ui`: encabezado, menú, cuerpo, panel derecho y pie.
 
 ## Preparación de datos

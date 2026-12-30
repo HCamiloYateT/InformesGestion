@@ -2,7 +2,7 @@
 .menu_ui <- function(secciones) {
   if (!length(secciones)) return(shiny::tags$p(class = "p-3", "Sin sucursales asignadas"))
   opciones <- lapply(names(secciones), function(id) {
-    icono <- if (id == "consolidado") "chart-column" else "industry"
+    icono <- switch(id, consolidado = "chart-column", admin = "user-shield", "industry")
     bs4Dash::bs4SidebarMenuItem(secciones[[id]], tabName = id, icon = shiny::icon(icono),
                                selected = id == names(secciones)[1])
   })
