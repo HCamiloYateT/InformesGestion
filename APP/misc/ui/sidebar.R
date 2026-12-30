@@ -26,4 +26,7 @@ sidebar <- bs4Dash::bs4DashSidebar(status = "danger", expandOnHover = FALSE, col
   shiny::tags$script(shiny::HTML(
     '$(function() { $(".main-sidebar").tooltip({selector: "[title]", placement: "right", container: "body",
       boundary: "window", trigger: "hover"}); });')),
+  # AdminLTE abre el sidebar colapsado si la ventana inicia angosta y luego se agranda; sin esta marca no lo hace
+  shiny::tags$script(shiny::HTML(
+    '$(document).on("collapsed.lte.pushmenu", function() { $("body").removeClass("sidebar-closed"); });')),
   bs4Dash::sidebarMenuOutput("menu_sesion"))

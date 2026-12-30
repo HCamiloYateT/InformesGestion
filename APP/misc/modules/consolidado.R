@@ -23,6 +23,52 @@
                             cortes = "Resultado del Corte (Miles de $COP)", ut_neta = "Utilidad Neta (Miles de $COP)",
                             talento = "Indicadores de Talento Humano")
 
+# Origen de los datos de cada sección y tabla ----
+.contabilidad <- "la contabilidad del ERP (CTBCPBM1)"
+.fuentes <- list(
+  compras = c("Compras: kilos ajustados del resumen diario del ERP (RESDIA, movimiento COMPRAS).",
+              "Presupuesto: digitado en Analítica (ANPPTOCOMPRAS)."),
+  entradas = "Kilos recibidos más su ajuste, del resumen diario del ERP (RESDIA, movimiento ENTRADAS).",
+  proveedores = c("Tiquetes de entrada activos del ERP (REGTRN), por asociado o proveedor.",
+                  "Pareto: los que suman cerca del 80 % de los kilos.",
+                  "Score: Scores.xlsx, ponderado por kilos; sin score se usa un estimado de la sucursal."),
+  procedencia = c("Municipio de los tiquetes de entrada activos del ERP (REGTRN).",
+                  "Pareto: los que suman cerca del 80 % de los kilos."),
+  produccion = c("Producción de los lotes en el ERP (EXCMVI); lo nacional se lleva a sacos de 70 kg.",
+                 paste("Se suman los traslados (ANTRASLADOS) y las trillas para terceros (ANTRILLTEREXC y",
+                       "ANTRILLTERCOP), digitados en Analítica.")),
+  despachos = c("Despachos de los lotes en el ERP (EXCMVI); lo nacional se lleva a sacos de 70 kg.",
+                "Se suman las trillas para terceros (ANTRILLTEREXC y ANTRILLTERCOP), digitadas en Analítica."),
+  superiores = paste("Sacos despachados (EXCMVI) con preparación y defecto superiores (MaestroSuperiores.xlsx),",
+                     "sobre el total sin consumos ni pasillas. Meta: ANMETASUPREMOS, de Analítica."),
+  rechazos = c("Sacos digitados en Analítica (ANRECHAZOSTRL).",
+               "Sobre despachos: verde hasta el 0.5 %, ámbar hasta el 2 % y rojo desde ahí."),
+  reclamos = c("Sacos digitados en Analítica (ANRECLAMOSTRL).",
+               "Sobre despachos: verde hasta el 0.5 %, ámbar hasta el 2 % y rojo desde ahí."),
+  ingresos = "Sacos despachados por el costo estándar de su producto, sucursal y año (ANCOSTOEST, de Analítica).",
+  costos_fijos = paste0("Cuentas de costo fijo de ", .contabilidad, ", sin los puntos de compra."),
+  costos_fijos_ind = "Ejecutado sobre el presupuesto anual de Analítica (ANPYGPTCOS), repartido en doce meses iguales.",
+  costos_variables = c("Energía y movilizadores: de Analítica (ANKWENERGIA, ANVALENERGIA y ANMOVILIZADORES).",
+                       paste0("Movilización: ", .contabilidad, ", sin los puntos de compra."),
+                       "Los valores por saco usan la producción. Metas: ANMETASKW y ANMETASCOSTOS."),
+  ut_operacional = "Se calcula: ingresos menos costos fijos y costos variables.",
+  otros_ingresos = "Digitados en Analítica (ANOTROSINGRESOS).",
+  otros_costos = c("Rechazos: sacos rechazados por el costo estándar (ANCOSTOEST).",
+                   "Cisco: merma de los cortes de trilla (CORTRLL) por su costo (ANMETASCOSTOS).",
+                   "Otros: digitados en Analítica (ANOTROSCOSTOS)."),
+  puntos_compra = paste0("Centros de costo de los puntos de compra en ", .contabilidad, "."),
+  ut_antes_corte = "Se calcula: utilidad operacional más otros ingresos, menos otros costos y puntos de compra.",
+  cortes = "Cortes de trilla del ERP (CORTRLL): valor obtenido por saco por sus sacos, en el mes en que empezaron.",
+  ut_neta = "Se calcula: utilidad antes del corte más el resultado del corte.",
+  talento = paste("Digitado en Analítica: ANPERSONAL, ANNUMHOREXTRA, ANEMPHOREXTRA, ANVALHOREXTRA, ANNUMACCIDENTES y",
+                  "ANDIASACCIDENTES. La planta es el promedio de los meses y su total, el de las trilladoras."))
+
+## Título con la ayuda de su origen
+.con_fuente <- function(titulo, nombre) {
+  shiny::tagList(titulo, racafeForms::racafeHint(label = "Ver de dónde vienen los datos",
+    racafeForms::racafeNoticeList(.fuentes[[nombre]], variant = "footnote")))
+}
+
 # Filas de las tablas ----
 ## Una columna de los datos sumada por trilladora y en total; con promedio = TRUE usa la media de los meses
 .valores <- function(datos, columna = "Valor", promedio = FALSE) {
@@ -199,7 +245,8 @@
   }
   seccion <- function(nombre, ...) {
     titulo <- .secciones_consolidado[[nombre]]
-    racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, header = shiny::h5(class = "mb-0", titulo), ...)
+    racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...,
+      header = shiny::h5(class = "mb-0", .con_fuente(titulo, nombre)))
   }
   shiny::tags$main(class = "template-main",
     shiny::tagAppendAttributes(class = "mb-3", racafeForms::racafeActionBar(
@@ -219,13 +266,13 @@
       shiny::div(class = "mt-3", shiny::uiOutput(ns("procedencia-tabla")))),
     seccion("produccion", tabla("produccion")),
     seccion("despachos", tabla("despachos"),
-      tabla("superiores", "Preparaciones Superiores",
+      tabla("superiores", .con_fuente("Preparaciones Superiores", "superiores"),
         footer = "Indicador calculado a partir de las preparaciones y defectos de cada lote despachado")),
     seccion("rechazos", tabla("rechazos"), tabla("rechazos_ind")),
     seccion("reclamos", tabla("reclamos"), tabla("reclamos_ind")),
     seccion("ingresos", tabla("ingresos")),
     seccion("costos_fijos", shiny::uiOutput(ns("costos_fijos-tabla")),
-      tabla("costos_fijos_ind", "Ejecución de Presupuesto")),
+      tabla("costos_fijos_ind", .con_fuente("Ejecución de Presupuesto", "costos_fijos_ind"))),
     seccion("costos_variables", tabla("costos_variables")),
     seccion("ut_operacional", tabla("ut_operacional")),
     seccion("otros_ingresos", tabla("otros_ingresos")),
@@ -283,10 +330,10 @@
     detalles <- list(
       proveedores = abrir("proveedores", "Seleccione un valor para consultar el detalle de proveedores de la columna.",
         titulo_entradas("Detalle de proveedores"), .proveedores_ui, .proveedores_server,
-        titulo = "Indicadores de proveedores"),
+        titulo = .con_fuente("Indicadores de proveedores", "proveedores")),
       procedencia = abrir("procedencia", "Seleccione un valor para consultar el detalle de procedencia de la columna.",
         titulo_entradas("Detalle de procedencia"), .procedencia_ui, .procedencia_server,
-        titulo = "Indicadores de procedencia"),
+        titulo = .con_fuente("Indicadores de procedencia", "procedencia")),
       costos_fijos = abrir("costos_fijos", "Seleccione un valor para ver el detalle del rubro.",
         function(sel) "Detalle de costos fijos", .costos_fijos_ui, .costos_fijos_server),
       ut_neta = abrir("ut_neta", "Seleccione un valor para ver cómo se forma la utilidad neta.",

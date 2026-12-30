@@ -124,6 +124,11 @@
 }
 
 # UI ----
+.cajas_utilidad <- list(Ingresos = c("Ingresos", "coins"), UtOperacional = c("Utilidad operacional", "gears"),
+                        UtAntesCorte = c("Utilidad antes del corte", "scissors"),
+                        UtNeta = c("Utilidad neta", "chart-line"))
+.margenes <- c(UtOperacional = "Margen operacional", UtAntesCorte = "Margen antes del corte", UtNeta = "Margen neto")
+
 .utilidad_neta_ui <- function(id) {
   ns <- shiny::NS(id)
   tabla <- function(nombre, titulo = NULL) {
@@ -137,8 +142,8 @@
   ordenes <- c("Orden original" = "original", "Mayor utilidad" = "utilidad", "Mayor pérdida" = "perdida")
   shiny::tagList(
     racafeForms::racafeActionBar(left = shiny::uiOutput(ns("contexto")),
-      right = racafeForms::racafeButtonDownload("excel", "Descargar XLSX", ns = ns)),
-    shiny::uiOutput(ns("resumen"), class = "mb-3"),
+      right = .boton_descarga(ns)),
+    .cajas_ui(ns, .cajas_utilidad, nota = TRUE),
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       shiny::tabPanel("Formación de utilidad", value = "formacion",
         plotly::plotlyOutput(ns("cascada"), height = "400px"),
@@ -176,19 +181,16 @@
 
     output$contexto <- racafeShiny::racafeRenderUI(.contexto(
       Sucursal = .nombre_universo(sucursal()), Periodo = periodo()$titulo))
-    output$resumen <- racafeShiny::racafeRenderUI({
+    .cajas_server(names(.cajas_utilidad), shiny::reactive({
       x <- valor()
-      margen <- function(clave, nombre) paste0(nombre, ": ", .porcentaje(.dividir(x[[clave]], x[["Ingresos"]])))
-      tarjeta <- function(clave, titulo, detalle) {
-        racafeForms::racafeMetric(.resaltar(.formatear(x[[clave]], "miles"), .color_signo(x[[clave]])), titulo, detalle,
-                                  padding = "compact")
-      }
-      racafeForms::racafeMetricGrid(columns = 4L,
-        racafeForms::racafeMetric(.formatear(x[["Ingresos"]], "miles"), "Ingresos", "Base de los márgenes",
-                                  padding = "compact"),
-        tarjeta("UtOperacional", "Utilidad operacional", margen("UtOperacional", "Margen operacional")),
-        tarjeta("UtAntesCorte", "Utilidad antes del corte", margen("UtAntesCorte", "Margen antes del corte")),
-        tarjeta("UtNeta", "Utilidad neta", margen("UtNeta", "Margen neto")))
+      colores <- c(Ingresos = "#212529", vapply(x[names(.margenes)], .color_signo, ""))
+      sapply(names(.cajas_utilidad), function(clave) .resaltar(.formatear(x[[clave]], "miles"), colores[[clave]]),
+             simplify = FALSE)
+    }))
+    output$Ingresos_nota <- shiny::renderText("Base de los márgenes")
+    lapply(names(.margenes), function(clave) {
+      output[[paste0(clave, "_nota")]] <- shiny::renderText(
+        paste0(.margenes[[clave]], ": ", .porcentaje(.dividir(valor()[[clave]], valor()[["Ingresos"]]))))
     })
 
     ## Formación: la lista guarda el concepto elegido y la barra de la gráfica solo la cambia

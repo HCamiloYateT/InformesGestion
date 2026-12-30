@@ -64,6 +64,10 @@
 }
 
 # UI ----
+.cajas_costos <- list(ejecutado = c("Costo ejecutado", "coins"), presupuesto = c("Presupuesto", "file-invoice-dollar"),
+                      saldo = c("Saldo presupuestal", "scale-balanced"),
+                      ejecucion = c("Ejecución presupuestal", "gauge-high"))
+
 .costos_fijos_ui <- function(id) {
   ns <- shiny::NS(id)
   ordenes <- c("Orden original" = "original", "Mayor costo" = "costo", "Mayor ejecución" = "ejecucion")
@@ -74,6 +78,7 @@
       right = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;",
         .botones(ns("corte"), c("Acumulado", "Mes")),
         racafeForms::racafeButton("restablecer", "Restablecer", variant = "secondary", ns = ns))),
+    .cajas_ui(ns, .cajas_costos),
     shiny::uiOutput(ns("resumen"), class = "mb-3"),
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       shiny::tabPanel("Detalle por subgrupo", value = "detalle",
@@ -122,15 +127,18 @@
       shiny::updateTabsetPanel(session, "pestana", selected = "detalle")
     })
 
+    .cajas_server(names(.cajas_costos), shiny::reactive({
+      if (is.null(detalle())) return(NULL)
+      x <- total()
+      list(ejecutado = .formatear(x$Valor, "miles"), presupuesto = .formatear(x$Presupuesto, "miles"),
+           saldo = .formatear(x$Presupuesto - x$Valor, "miles"),
+           ejecucion = .resaltar(.porcentaje(x$Cumplimiento), .color_ejecucion(x$Cumplimiento)))
+    }))
     output$resumen <- racafeShiny::racafeRenderUI({
       if (is.null(detalle())) return(racafeForms::racafeNoticeList("No hay costos ni presupuesto en el periodo."))
       x <- total()
       variacion <- x$Valor - x$Anterior
       shiny::tagList(
-        .indicadores("Costo ejecutado" = .formatear(x$Valor, "miles"),
-          "Presupuesto" = .formatear(x$Presupuesto, "miles"),
-          "Saldo presupuestal" = .formatear(x$Presupuesto - x$Valor, "miles"),
-          "Ejecución presupuestal" = .resaltar(.porcentaje(x$Cumplimiento), .color_ejecucion(x$Cumplimiento))),
         .barra_ejecucion(x$Cumplimiento),
         shiny::div(class = "text-muted mt-2", sprintf(
           "%s: %s. Variación: %s (%s).", corte()$titulo_ant, .formatear(x$Anterior, "miles"),

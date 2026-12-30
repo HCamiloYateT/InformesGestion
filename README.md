@@ -21,8 +21,12 @@ acumulado o mensual y sucursal o total.
 Los valores de "Indicadores de proveedores" y de "Indicadores de procedencia" abren el detalle de su sucursal
 (`APP/misc/modules/entradas.R`). El detalle sale de `entradas_origen` y `score_mensual`.
 
-- El umbral del Pareto está solo en `.pareto()` de `DataPrep.R`; la app marca los primeros del orden según la cantidad
-  publicada en `paretos`. El total reagrupa las trilladoras: no suma sus conteos.
+- Los kilos salen de los tiquetes activos de `REGTRN` (neto sin impurezas más el ajuste) para que coincidan con el
+  resumen diario de `RESDIA`. `DataPrep.R` muestra la diferencia de cada sucursal; la ayuda del detalle también la avisa.
+- El umbral del Pareto está en `.pareto()` de `DataPrep.R` y en `.umbral_pareto`, porque el filtro de calidad lo recalcula.
+  El total reagrupa las trilladoras: no suma sus conteos.
+- `Pergamino` separa el pergamino seco (tipo 1, calidad 1) de los demás. El mapa base es de Esri.
+- La ayuda de cada sección del Consolidado cita su fuente en `.fuentes`; si cambia en `DataPrep.R`, se cambia igual ahí.
 - Los proveedores se cuentan por nombre y los municipios por código. Las entradas sin código cuentan como un origen.
 - Las coordenadas son las de la cabecera municipal en `ANDIVIPOLA`. Los municipios sin coordenadas válidas no se
   dibujan, pero siguen en la tabla, y su volumen se informa debajo del mapa.

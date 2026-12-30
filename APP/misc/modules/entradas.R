@@ -1,6 +1,7 @@
 # Detalle de proveedores y de procedencia de las entradas ----
 # Ambos salen de entradas_origen con los mismos kilos, orden y Pareto de los indicadores del Consolidado.
-# El umbral del Pareto está solo en DataPrep: aquí se marcan los primeros del orden, según la cantidad publicada
+# El umbral del Pareto es el de .pareto() en DataPrep.R
+.umbral_pareto <- 0.81
 .sin_procedencia <- "SIN PROCEDENCIA IDENTIFICADA"
 
 # Datos ----
@@ -11,13 +12,12 @@
 }
 
 ## Ordena de mayor a menor y agrega participación, acumulado y Pareto; los empates van en orden alfabético
-.clasificar <- function(datos, tipo, periodo, sucursal) {
+.clasificar <- function(datos) {
   datos <- datos[order(-datos$Kilos, datos$Origen, method = "radix"), ]
   total <- sum(datos$Kilos)
   datos$Participacion <- if (total > 0) datos$Kilos / total else rep(NA_real_, nrow(datos))
   datos$Acumulado <- cumsum(datos$Participacion)
-  pareto <- .del_periodo(paretos[paretos$Tipo == tipo & paretos$Sucursal == sucursal, ], periodo)
-  datos$Pareto <- ifelse(seq_len(nrow(datos)) <= sum(pareto$Pareto), "Sí", "No")
+  datos$Pareto <- ifelse(seq_len(nrow(datos)) <= sum(datos$Acumulado < .umbral_pareto, na.rm = TRUE), "Sí", "No")
   datos
 }
 
@@ -36,11 +36,13 @@
   resultado <- data.frame(Origen = origen, Identificacion = as.vector(identificacion[origen]), Kilos = kilos[, "Kilos"],
                           Score = score[origen, "Puntos"] / score[origen, "Kilos"],
                           Estimado = origen %in% puntaje$Proveedor[puntaje$Estimado])
-  .clasificar(resultado, "PROVEEDORES", periodo, sucursal)
+  .clasificar(resultado)
 }
 
-.detalle_procedencia <- function(periodo, sucursal) {
+## Con una calidad elegida, el universo son solo sus entradas
+.detalle_procedencia <- function(periodo, sucursal, calidad = "") {
   datos <- .entradas_universo(entradas_origen, periodo, sucursal)
+  if (nzchar(calidad)) datos <- datos[datos$Pergamino == calidad, ]
   if (!nrow(datos)) return(NULL)
   datos$Origen <- as.character(datos$CodMun)
   datos$Origen[is.na(datos$Origen)] <- "SIN CÓDIGO"
@@ -61,7 +63,7 @@
     # Fuera de los límites de Colombia la coordenada no es válida
     Lat = coordenada(lugar$lat, -4.3, 13.5), Lng = coordenada(lugar$lng, -82, -66.8))
   resultado[is.na(resultado$Lat) | is.na(resultado$Lng), c("Lat", "Lng")] <- NA
-  resultado <- .clasificar(resultado, "MUNICIPIOS", periodo, sucursal)
+  resultado <- .clasificar(resultado)
   ## Los proveedores de un departamento se cuentan una sola vez
   departamento <- resultado$Departamento[match(datos$Origen, resultado$Origen)]
   unicos <- tapply(datos$Proveedor, departamento, function(x) length(unique(x)))
@@ -105,6 +107,36 @@
   do.call(racafeForms::racafeMetricGrid, c(tarjetas, columns = 4L))
 }
 
+## Cajas de los detalles: `cajas` trae el título y el icono de cada una y `valores`, sus textos ya con formato
+.cajas_ui <- function(ns, cajas, nota = FALSE) {
+  shiny::fluidRow(lapply(names(cajas), function(x) {
+    shiny::column(12, class = "col-md-6 col-lg-3", racafeModulos::cajaValor_ui(ns(x), icono = cajas[[x]][[2]],
+      texto = cajas[[x]][[1]], mostrar_boton = FALSE, compact = TRUE,
+      footer = if (nota) shiny::textOutput(ns(paste0(x, "_nota")), inline = TRUE)))
+  }))
+}
+.cajas_server <- function(nombres, valores) {
+  lapply(nombres, function(x) {
+    racafeModulos::cajaValor_server(x, shiny::reactive(valores()[[x]]), formato = "coma",
+                                    formatear = function(valor) if (length(valor)) valor else "\u2014")
+  })
+}
+
+## Descarga del detalle: solo el icono, con su texto de ayuda
+.boton_descarga <- function(ns) {
+  shiny::tagAppendAttributes(title = "Descargar en Excel", `aria-label` = "Descargar en Excel",
+    racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md", ns = ns))
+}
+
+## Ayuda de un detalle, con una idea por renglón
+.ayuda <- function(...) {
+  racafeForms::racafeMethodology(racafeForms::racafeNoticeList(c(...), variant = "footnote"), icon = "info",
+                                 title = "Origen y lectura de los datos")
+}
+
+.fuente_origen <- paste("Los kilos salen de los tiquetes de entrada activos (REGTRN): peso neto sin impurezas más el",
+                        "ajuste.")
+
 ## La tabla de entradas viene del resumen diario y el detalle, de los tiquetes: se avisa si no son iguales
 .nota_conciliacion <- function(periodo, sucursal, total) {
   resumen <- .valores(.en_periodo(entradas, periodo$desde, periodo$hasta), "Kilos")[[sucursal]]
@@ -127,16 +159,19 @@
 }
 
 # Proveedores ----
+.cajas_proveedores <- list(kilos = c("Entradas (kg)", "scale-balanced"), cantidad = c("Proveedores", "users"),
+                           pareto = c("Proveedores Pareto", "ranking-star"), score = c("Score ponderado", "gauge-high"))
+
 .proveedores_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tagList(
-    shiny::uiOutput(ns("resumen")),
+    .cajas_ui(ns, .cajas_proveedores),
     racafeForms::racafeActionBar(
       left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;",
         htmltools::tagAppendAttributes(class = "mb-0", racafeForms::racafeInputText(
           "buscar", NULL, placeholder = "Buscar identificación o proveedor", width = "300px", ns = ns)),
-        .selector_pareto(ns("pareto"))),
-      right = racafeForms::racafeButtonDownload("excel", "Descargar XLSX", ns = ns)),
+        .selector_pareto(ns("pareto")), shiny::uiOutput(ns("ayuda"), inline = TRUE)),
+      right = .boton_descarga(ns)),
     racafeModulos::TablaVancouverUI(ns("tabla"), searchable = FALSE, descargable = FALSE))
 }
 
@@ -156,13 +191,23 @@
       datos
     })
 
-    output$resumen <- racafeShiny::racafeRenderUI({
+    .cajas_server(names(.cajas_proveedores), shiny::reactive({
       datos <- detalle()
-      if (is.null(datos)) return(racafeForms::racafeNoticeList("No hay entradas para este universo."))
-      .indicadores("Entradas (kg)" = .formatear(sum(datos$Kilos), "coma"),
-                   "Proveedores" = .formatear(nrow(datos), "coma"),
-                   "Proveedores Pareto" = .formatear(sum(datos$Pareto == "Sí"), "coma"),
-                   "Score ponderado" = .formatear(stats::weighted.mean(datos$Score, datos$Kilos), "coma"))
+      if (is.null(datos)) return(NULL)
+      list(kilos = .formatear(sum(datos$Kilos), "coma"), cantidad = .formatear(nrow(datos), "coma"),
+           pareto = .formatear(sum(datos$Pareto == "Sí"), "coma"),
+           score = .formatear(stats::weighted.mean(datos$Score, datos$Kilos), "coma"))
+    }))
+
+    output$ayuda <- racafeShiny::racafeRenderUI({
+      datos <- shiny::req(detalle())
+      .ayuda(.fuente_origen, "El score viene de Scores.xlsx.",
+             if (any(datos$Estimado)) sprintf("%s proveedores no tienen score y usan el estimado de su sucursal.",
+                                              .formatear(sum(datos$Estimado), "coma")),
+             "El acumulado sigue el orden de mayor a menor entrada, aunque se ordene o filtre la tabla.",
+             sprintf("La barra compara con el mayor proveedor del universo (%s).",
+                     .formatear(max(datos$Participacion), "porcentaje")),
+             .nota_conciliacion(periodo(), universo()$sucursal, sum(datos$Kilos)))
     })
 
     especificaciones <- list(
@@ -188,13 +233,7 @@
                   .formatear(nrow(datos), "coma")),
           sprintf("Registros visibles: %s de %s, con %s kg (%s del universo).", .formatear(nrow(filas), "coma"),
                   .formatear(nrow(datos), "coma"), .formatear(sum(filas$Kilos), "coma"),
-                  .formatear(sum(filas$Participacion), "porcentaje")),
-          "El acumulado sigue el orden de mayor a menor entrada, aunque se ordene o filtre la tabla.",
-          sprintf("La barra compara con el mayor proveedor del universo (%s).",
-                  .formatear(max(datos$Participacion), "porcentaje")),
-          if (any(datos$Estimado)) sprintf("%s proveedores no tienen score y usan el estimado de su sucursal.",
-                                           .formatear(sum(datos$Estimado), "coma")),
-          .nota_conciliacion(periodo(), universo()$sucursal, sum(datos$Kilos)))
+                  .formatear(sum(filas$Participacion), "porcentaje")))
       }))
 
     output$excel <- shiny::downloadHandler(
@@ -213,27 +252,25 @@
 }
 
 # Procedencia ----
+.cajas_procedencia <- list(kilos = c("Entradas (kg)", "scale-balanced"), municipios = c("Municipios", "location-dot"),
+                           pareto = c("Municipios Pareto", "ranking-star"), departamentos = c("Departamentos", "map"))
+.calidades <- c("Todas las calidades" = "", "Pergamino seco" = "PERGAMINO SECO", "Otros" = "OTROS")
+
 .procedencia_ui <- function(id) {
   ns <- shiny::NS(id)
-  lista <- function(nombre, vacio) {
-    htmltools::tagAppendAttributes(class = "mb-0", racafeForms::racafeInputSelect(
-      nombre, NULL, choices = character(), empty_label = vacio, uppercase = FALSE, width = "220px", ns = ns))
-  }
   shiny::tagList(
-    shiny::uiOutput(ns("resumen")),
+    .cajas_ui(ns, .cajas_procedencia),
     racafeForms::racafeActionBar(
       left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;",
-                        lista("departamento", "Todos los departamentos"), lista("municipio", "Ubicar un municipio"),
-                        .selector_pareto(ns("pareto")),
-                        racafeForms::racafeButton("restablecer", "Restablecer", variant = "secondary", ns = ns)),
-      right = racafeForms::racafeButtonDownload("excel", "Descargar XLSX", ns = ns)),
+                        .botones(ns("calidad"), .calidades), .selector_pareto(ns("pareto")),
+                        shiny::uiOutput(ns("ayuda"), inline = TRUE)),
+      right = .boton_descarga(ns)),
     shiny::fluidRow(
       shiny::column(12, class = "col-lg-5 mb-3", leaflet::leafletOutput(ns("mapa"), height = "400px")),
       shiny::column(12, class = "col-lg-7",
         shiny::div(style = "max-height:400px;overflow:auto;",
           racafeModulos::TablaVancouverUI(ns("tabla"), searchable = FALSE, descargable = FALSE, sortable = FALSE,
-            footer = "Seleccione un departamento para ver sus municipios y un municipio para ubicarlo en el mapa.")))),
-    shiny::uiOutput(ns("notas")))
+            footer = "Seleccione un departamento para ver sus municipios y un municipio para ubicarlo en el mapa.")))))
 }
 
 ## Texto de un municipio en el mapa
@@ -257,67 +294,41 @@
 }
 .colores_calor <- c("#FDE0C5", "#F8A07E", "#EB4A40", "#A01A1F")
 
+## Nombres de lugares del mapa base, que Esri publica en una capa aparte
+.nombres_mapa <- paste0("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/",
+                        "MapServer/tile/{z}/{y}/{x}")
+
 .vista_colombia <- function(mapa) leaflet::setView(mapa, -73.5, 4.8, 5)
 
 .procedencia_server <- function(id, universo, periodo) {
   shiny::moduleServer(id, function(input, output, session) {
     abiertos <- shiny::reactiveVal(character())
-    detalle <- shiny::reactive(.detalle_procedencia(periodo(), shiny::req(universo())$sucursal))
-    ## Municipios de los filtros: los usan el mapa, la tabla, la lista y la descarga
-    visibles <- shiny::reactive({
-      datos <- .filtrar_pareto(shiny::req(detalle())$municipios, input$pareto)
-      if (nzchar(.texto(input$departamento))) datos[datos$Departamento == input$departamento, ] else datos
-    })
+    seleccion <- shiny::reactiveVal("")
+    calidad <- shiny::reactive(.texto(input$calidad))
+    detalle <- shiny::reactive(.detalle_procedencia(periodo(), shiny::req(universo())$sucursal, calidad()))
+    ## Municipios del filtro: los usan el mapa, la tabla y la descarga
+    visibles <- shiny::reactive(.filtrar_pareto(shiny::req(detalle())$municipios, input$pareto))
     departamentos_visibles <- shiny::reactive({
       departamentos <- detalle()$departamentos
       departamentos[departamentos$Departamento %in% visibles()$Departamento, ]
     })
-    ## La lista de municipios es la única selección: la tabla y el mapa la cambian y todos la leen
-    elegir <- function(origen) racafeForms::racafeUpdateSelect(session, "municipio", selected = origen)
-    elegido <- shiny::reactive({
-      municipios <- shiny::req(detalle())$municipios
-      municipios[municipios$Origen %in% input$municipio, ]
-    })
-    opciones_municipio <- function(datos) {
-      nombres <- sprintf("%s (%s)", datos$Municipio, datos$Departamento)
-      stats::setNames(c("", datos$Origen), c("Ubicar un municipio", nombres))
-    }
+    ## Un municipio se elige en la tabla o en el mapa y se quita al volver a seleccionarlo
+    elegir <- function(origen) seleccion(if (identical(origen, seleccion())) "" else origen)
+    elegido <- shiny::reactive(visibles()[visibles()$Origen %in% seleccion(), ])
 
-    ## Cada apertura empieza sin filtros. Las listas se llenan cuando ya están en pantalla
-    shiny::observeEvent(universo(), {
+    ## Cada apertura y cada calidad empiezan con los departamentos cerrados y sin municipio elegido
+    shiny::observeEvent(list(universo(), calidad()), {
       abiertos(character())
-      datos <- detalle()
-      session$onFlushed(function() {
-        shinyWidgets::updateRadioGroupButtons(session, "pareto", selected = "Todos")
-        racafeForms::racafeUpdateSelect(session, "departamento", selected = "",
-          choices = c("Todos los departamentos" = "", datos$departamentos$Departamento))
-        racafeForms::racafeUpdateSelect(session, "municipio", selected = "",
-                                        choices = opciones_municipio(datos$municipios))
-      })
+      seleccion("")
     })
-    shiny::observeEvent(list(input$departamento, input$pareto), {
-      datos <- visibles()
-      racafeForms::racafeUpdateSelect(session, "municipio", choices = opciones_municipio(datos),
-                                      selected = if (.texto(input$municipio) %in% datos$Origen) input$municipio else "")
-      mapa <- .capas_mapa(leaflet::leafletProxy("mapa"), datos, max(detalle()$municipios$Kilos))
-      ubicados <- datos[!is.na(datos$Lat), ]
-      if (nzchar(.texto(input$departamento)) && nrow(ubicados)) {
-        leaflet::fitBounds(mapa, min(ubicados$Lng) - 0.3, min(ubicados$Lat) - 0.3, max(ubicados$Lng) + 0.3,
-                           max(ubicados$Lat) + 0.3)
-      } else .vista_colombia(mapa)
+    shiny::observeEvent(input$pareto, {
+      .capas_mapa(leaflet::leafletProxy("mapa"), visibles(), max(detalle()$municipios$Kilos))
     }, ignoreInit = TRUE)
-    shiny::observeEvent(input$restablecer, {
-      abiertos(character())
-      shinyWidgets::updateRadioGroupButtons(session, "pareto", selected = "Todos")
-      racafeForms::racafeUpdateSelect(session, "departamento", selected = "")
-      elegir("")
-      .vista_colombia(leaflet::leafletProxy("mapa"))
-    })
     shiny::observeEvent(input$mapa_marker_click, elegir(input$mapa_marker_click$id))
     shiny::observeEvent(elegido(), {
       mapa <- leaflet::clearPopups(leaflet::clearGroup(leaflet::leafletProxy("mapa"), "Selección"))
       datos <- elegido()
-      if (!nrow(datos)) return()
+      if (!nrow(datos)) return(.vista_colombia(mapa))
       abiertos(union(abiertos(), datos$Departamento))
       if (is.na(datos$Lat)) return()
       mapa <- leaflet::addCircleMarkers(mapa, datos$Lng, datos$Lat, group = "Selección", radius = 14, weight = 3,
@@ -325,28 +336,29 @@
       leaflet::addPopups(leaflet::setView(mapa, datos$Lng, datos$Lat, 8), datos$Lng, datos$Lat, .ficha_municipio(datos))
     })
 
-    output$resumen <- racafeShiny::racafeRenderUI({
+    .cajas_server(names(.cajas_procedencia), shiny::reactive({
       datos <- detalle()
-      if (is.null(datos)) return(racafeForms::racafeNoticeList("No hay entradas para este universo."))
-      .indicadores("Entradas (kg)" = .formatear(sum(datos$municipios$Kilos), "coma"),
-                   "Municipios" = .formatear(nrow(datos$municipios), "coma"),
-                   "Municipios Pareto" = .formatear(sum(datos$municipios$Pareto == "Sí"), "coma"),
-                   "Departamentos" = .formatear(sum(datos$departamentos$Departamento != .sin_procedencia), "coma"))
-    })
+      if (is.null(datos)) return(NULL)
+      valores <- list(kilos = sum(datos$municipios$Kilos), municipios = nrow(datos$municipios),
+                      pareto = sum(datos$municipios$Pareto == "Sí"),
+                      departamentos = sum(datos$departamentos$Departamento != .sin_procedencia))
+      lapply(valores, .formatear, "coma")
+    }))
 
-    ## Mapa: se dibuja una vez por apertura; los filtros solo cambian sus capas
+    ## Mapa: se dibuja en cada apertura y calidad; el filtro Pareto solo cambia sus capas
     output$mapa <- leaflet::renderLeaflet({
       datos <- shiny::req(detalle())$municipios
       mayor <- max(datos$Kilos)
       mapa <- leaflet::leaflet(options = leaflet::leafletOptions(minZoom = 4, maxZoom = 12))
-      mapa <- leaflet::addProviderTiles(mapa, "CartoDB.Positron")
+      mapa <- leaflet::addProviderTiles(mapa, "Esri.WorldGrayCanvas")
+      mapa <- leaflet::addTiles(mapa, .nombres_mapa)
       mapa <- leaflet::addLayersControl(.vista_colombia(mapa), overlayGroups = c("Calor", "Municipios"),
                                         options = leaflet::layersControlOptions(collapsed = TRUE))
       if (mayor > 0) {
         mapa <- leaflet::addLegend(mapa, "bottomleft", title = "Entradas (kg)", opacity = 1,
           pal = leaflet::colorNumeric(.colores_calor, c(0, mayor)), values = c(0, mayor), bins = 4)
       }
-      .capas_mapa(mapa, datos, mayor)
+      .capas_mapa(mapa, shiny::isolate(visibles()), mayor)
     })
 
     ## Tabla: departamentos con sus municipios al expandirlos
@@ -354,7 +366,7 @@
       datos <- shiny::req(detalle())
       departamentos <- departamentos_visibles()
       municipios <- visibles()
-      expandidos <- if (nzchar(.texto(input$departamento))) input$departamento else abiertos()
+      expandidos <- abiertos()
       bloques <- lapply(seq_len(nrow(departamentos)), function(i) {
         fila <- departamentos[i, ]
         abierto <- fila$Departamento %in% expandidos
@@ -376,7 +388,7 @@
     estilo <- function(valor, indice, columna) {
       fila <- filas()[indice, ]
       if (fila$Tipo != "Municipio") return(list(fontWeight = "bold"))
-      if (fila$Id %in% input$municipio) return(list(background = "#FBE3E1", fontWeight = "bold"))
+      if (fila$Id %in% seleccion()) return(list(background = "#FBE3E1", fontWeight = "bold"))
       if (columna == "Pareto") .marca_pareto(valor)
     }
     especificaciones <- list(
@@ -402,7 +414,7 @@
       }
     })
 
-    output$notas <- racafeShiny::racafeRenderUI({
+    output$ayuda <- racafeShiny::racafeRenderUI({
       datos <- shiny::req(detalle())$municipios
       total <- sum(datos$Kilos)
       sin_lugar <- datos$Departamento == .sin_procedencia
@@ -412,16 +424,19 @@
                                 .formatear(sum(datos$Kilos[filas]), "coma"),
                                 .formatear(sum(datos$Kilos[filas]) / total, "porcentaje"))
       }
-      racafeForms::racafeNoticeList(variant = "footnote", items = c(
+      .ayuda(
+        .fuente_origen,
+        "Los nombres y las coordenadas salen de la división política (ANDIVIPOLA), con el municipio de cada tiquete.",
         if (all(is.na(datos$Lat))) "Ningún municipio tiene coordenadas: consulte la tabla.",
         cobertura("En el mapa", !is.na(datos$Lat)),
         cobertura("Identificados sin coordenadas, fuera del mapa", sin_punto),
         cobertura("Sin procedencia identificada, fuera del mapa", sin_lugar),
         paste("El calor es una imagen suavizada: su intensidad compara las entradas de cada municipio con las del",
-              "mayor del universo y no cambia con los filtros. Los círculos ubican la cabecera municipal."),
-        "El acumulado y el Pareto siguen el orden de todos los municipios del universo, no el de cada departamento.",
-        "Los filtros eligen los municipios visibles; cada departamento conserva su total completo.",
-        .nota_conciliacion(periodo(), universo()$sucursal, total)))
+              "mayor. Los círculos ubican la cabecera municipal."),
+        "El acumulado y el Pareto siguen el orden de todos los municipios, no el de cada departamento.",
+        "Pergamino seco es la calidad 1 del tipo de café 1; Otros reúne las demás.",
+        "El filtro de calidad recalcula todo el detalle. El de Pareto solo elige los municipios visibles.",
+        if (!nzchar(calidad())) .nota_conciliacion(periodo(), universo()$sucursal, total))
     })
 
     output$excel <- shiny::downloadHandler(
@@ -435,7 +450,7 @@
                                             columnas[intersect(names(columnas), names(x))])
         .guardar_excel(list(Municipios = hoja(visibles()), Departamentos = hoja(departamentos_visibles()),
           Nota = .nota_excel(periodo(), universo()$sucursal, sum(datos$municipios$Kilos),
-            paste("Departamento:", if (nzchar(.texto(input$departamento))) input$departamento else "Todos"),
+            paste("Calidad:", names(.calidades)[match(calidad(), .calidades)]),
             paste("Filtro Pareto:", input$pareto),
             "La participación, el acumulado, el Pareto y el total de cada departamento son los del universo completo.",
             "Los proveedores se cuentan una sola vez en cada nivel.")), file)
