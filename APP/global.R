@@ -107,12 +107,18 @@ options(
 )
 
 # Dependencias de la plantilla ----
-.required <- c("shiny", "bs4Dash", "racafeCore", "racafeShiny", "racafeForms", "racafeModulos", "reactable",
-               "stringr", "later")
+.required <- c("shiny", "bs4Dash", "racafeCore", "racafeShiny", "racafeForms", "racafeModulos", "racafeGraph",
+               "reactable", "plotly", "gt", "stringr", "later")
 .missing <- .required[!vapply(.required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(.missing)) stop("Instale las dependencias: ", paste(.missing, collapse = ", "), call. = FALSE)
 if (utils::packageVersion("racafeShiny") < "1.7.0") stop("Actualice racafeShiny a >= 1.7.0.", call. = FALSE)
 if (utils::packageVersion("racafeForms") < "0.8.0") stop("Actualice racafeForms a >= 0.8.0.", call. = FALSE)
+if (utils::packageVersion("racafeGraph") < "1.1.1") stop("Actualice racafeGraph a >= 1.1.1.", call. = FALSE)
+
+# Datos ----
+# Los genera DataPrep.R; sin el archivo la app abre y lo avisa en cada vista
+if (file.exists("data/data.RData")) load("data/data.RData", envir = globalenv())
+.hay_datos <- exists("fecha_ej", envir = globalenv(), inherits = FALSE)
 
 # Recursos corporativos: estilos, scripts e imágenes se leen de Compartido (main) al arrancar ----
 .url_compartido <- "https://raw.githubusercontent.com/HCamiloYateT/Compartido/refs/heads/main"

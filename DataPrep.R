@@ -936,4 +936,20 @@ message(sprintf("Existencias al %s: %.0f sacos de pergamino y %.0f kg sin negoci
                 max(existencias$Fecha), sum(existencias$PergaminoSeco + existencias$PergaminoEspecial),
                 sum(existencias$CsnTotal), max(ofertas$Fecha), sum(ofertas$Kilos)))
 
+# Publicación ----
+## Datos que usa la app. Se escriben en un temporal y se renombran para no dejar un archivo a medias
+ruta_datos <- "APP/data/data.RData"
+dir.create(dirname(ruta_datos), showWarnings = FALSE)
+ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
+save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, produccion,
+     despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica, metas_despachos,
+     meta_superiores, ingresos, costos_fijos, costos_variables, entradas_puntos, costos_puntos, ingresos_puntos, cortes,
+     otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales, facturacion_arenales,
+     rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm, cuentas_sin_clasificar,
+     talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
+Sys.chmod(ruta_temporal, "0664")
+if (!file.rename(ruta_temporal, ruta_datos)) stop("No se pudo guardar ", ruta_datos, call. = FALSE)
+
+message(sprintf("Datos guardados en %s (%.1f MB)", ruta_datos, file.size(ruta_datos) / 1e6))
+
 tictoc::toc()
