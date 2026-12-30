@@ -50,6 +50,14 @@ fecha_ini <- PrimerDia(fecha_ej - years(1), uni = "year")
     summarise(Tipo = tipo, Cantidad = n(), Pareto = sum(cumsum(Kilos) / sum(Kilos) < 0.81), .groups = "drop")
 }
 
+## Totales por año en millones, para revisar en el registro
+.resumen_anual <- function(datos) {
+  resumen <- datos %>%
+    group_by(Anho = year(Fecha)) %>%
+    summarise(across(where(is.numeric), ~ round(sum(.x) / 1e6, 2)))
+  paste(capture.output(print(as.data.frame(resumen), row.names = FALSE, width = 200)), collapse = "\n")
+}
+
 # Auxiliares ----
 ## Sucursales
 sucs <- tribble(~SucCod, ~Sucursal,
@@ -91,9 +99,52 @@ traslados_arenales <- tribble(~KPnaProfCo, ~Producto,
                               9,           "PASILLA SOLUBLE",
                               10,          "PASILLA MOLIDO")
 
+## Rubro del PyG de Arenales para cada grupo de cuentas del ERP
+rubros_arenales <- tribble(~Grupo,                          ~Categoria,             ~Rubro,
+                           "INGRESOS OPERACIONALES",        "INGRESOS",             "INGRESOS",
+                           "INGRESOS NO OPERACIONALES",     "OTROS INGRESOS",       "OTROS INGRESOS",
+                           "COSTO DE VENTAS",               "COSTOS",               "COSTOS",
+                           "TRASLADOS A COSTO DE VENTAS",   "COSTOS",               "COSTOS",
+                           "MANO DE OBRA DIRECTA",          "COSTOS OPERACIONALES", "COSTO DE PERSONAL",
+                           "EMPAQUE",                       "COSTOS OPERACIONALES", "EMPAQUES",
+                           "FLETES",                        "COSTOS OPERACIONALES", "FLETES DE VENTA",
+                           "ICA",                           "COSTOS OPERACIONALES", "ICA",
+                           "ENERGÍA",                       "COSTOS OPERACIONALES", "ENERGÍA ELÉCTRICA",
+                           "MOVILIZACIÓN",                  "COSTOS OPERACIONALES", "MOVILIZACIONES",
+                           "SEGUROS SUCURSALES",            "COSTOS OPERACIONALES", "SEGUROS",
+                           "SEGURO DE EXISTENCIA",          "COSTOS OPERACIONALES", "SEGUROS",
+                           "SEGUROS CAFÉ TRANSPORTADO",     "COSTOS OPERACIONALES", "SEGUROS",
+                           "MANTENIMIENTO SUCURSALES",      "COSTOS OPERACIONALES", "MANTENIMIENTO Y REPARACIONES",
+                           "FUNCIONAMIENTO",                "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "SERVICIOS PÚBLICOS",            "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "VIGILANCIA",                    "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "PREDIAL Y ALUMBRADO",           "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "COSTOS LEGALES SUCURSALES",     "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "COSTOS DE VIAJE SUCURSALES",    "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "CONTRIBUCIÓN CAFETERA",         "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "GASTOS DE PUERTO",              "COSTOS OPERACIONALES", "FUNCIONAMIENTO",
+                           "FINANCIEROS",                   "OTROS GASTOS",         "FINANCIEROS",
+                           "CUATRO POR MIL",                "OTROS GASTOS",         "CUATRO POR MIL",
+                           "DEPRECIACIÓN Y AMORTIZACIÓN",   "OTROS GASTOS",         "DEPRECIACIÓN",
+                           "GASTOS DE PERSONAL",            "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "GASTOS DE VIAJE",               "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "GASTOS LEGALES",                "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "HONORARIOS",                    "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "ARRENDAMIENTOS",                "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "CONTRIBUCIONES Y AFILIACIONES", "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "SEGUROS OFICINA PRINCIPAL",     "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "MANTENIMIENTO OFI PRINCIPAL",   "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "SERVICIOS",                     "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "IMPUESTOS",                     "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "DIVERSOS",                      "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "CORPORATIVO",                   "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "COMISIONES",                    "OTROS GASTOS",         "OFICINA PRINCIPAL",
+                           "RACAFÉ AG",                     "OTROS GASTOS",         "OFICINA PRINCIPAL")
+
 # Validación de unicidad
 stopifnot(!anyDuplicated(sucs$SucCod), !anyDuplicated(puntos_compra$CtbCecCos),
-          !anyDuplicated(lineas_arenales$LinProCod), !anyDuplicated(traslados_arenales$KPnaProfCo))
+          !anyDuplicated(lineas_arenales$LinProCod), !anyDuplicated(traslados_arenales$KPnaProfCo),
+          !anyDuplicated(rubros_arenales$Grupo))
 
 ## Calidades de pergamino
 calidades <- ConsultaSistema("cafesys", "SELECT TipCaf, CalCod, CalNom AS Producto FROM CALTRN") %>%
@@ -480,10 +531,10 @@ if (!nrow(contabilidad)) stop("CTBCPBM1 sin movimientos en el periodo", call. = 
 cuentas_sin_clasificar <- contabilidad %>%
   filter(between(CtbCpbPro, 40000, 50000)) %>%
   mutate(Motivo = case_when(is.na(CtaNom) & is.na(CtaIndPyG) ~ "No existe en NCUENTAS",
-                            !CtaIndPyG %in% "S" ~ "No está marcada para el PyG",
                             is.na(Grupo) & is.na(Subgrupo) ~ "Sin grupo ni subgrupo",
                             is.na(Grupo) ~ "Sin grupo",
-                            is.na(Subgrupo) ~ "Sin subgrupo")) %>%
+                            is.na(Subgrupo) ~ "Sin subgrupo",
+                            !Grupo %in% rubros_arenales$Grupo ~ "Grupo sin rubro en el informe")) %>%
   filter(!is.na(Motivo)) %>%
   group_by(SucCod, CtaCod, CtaNom, Grupo, Subgrupo, Motivo, Fecha) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
@@ -591,11 +642,6 @@ ingresos_puntos <- entradas_puntos %>%
             Sacos = Kilos / 70 * coalesce(ConCosto, 0), Ingresos = Kilos / 70 * coalesce(CostoSaco, 0))
 
 # Cortes y utilidad ----
-## Valor fijado a mano en la app anterior para los cortes de Medellín, por validar
-ajustes_cortes <- tribble(~Sucursal,  ~Fecha,                ~Ajuste,
-                          "MEDELLÍN", as.Date("2025-01-01"), 71075.85,
-                          "MEDELLÍN", as.Date("2025-02-01"), 110711.93)
-
 ## Cortes de trilla con sus kilos, la merma y el valor obtenido por saco
 cortes_erp <- ConsultaSistema("syscafe",
                               sprintf("SELECT SucCod, CorNum, CalCod, CorBrrdo, CorFch,
@@ -631,9 +677,7 @@ cortes <- cortes_erp %>%
   group_by(SucCod, CorNum, CalCod, CorBrrdo) %>%
   mutate(Fecha = PrimerDia(min(CorFch)), Sacos = round(Kilos / KilosSaco, 2)) %>%
   group_by(Sucursal, Fecha) %>%
-  summarise(Calculado = sum(round(ValorSaco * Sacos, 2), na.rm = TRUE), Sacos = sum(Sacos), .groups = "drop") %>%
-  full_join(ajustes_cortes, by = c("Sucursal", "Fecha"), relationship = "one-to-one") %>%
-  mutate(Valor = coalesce(Ajuste, Calculado))
+  summarise(Valor = sum(round(ValorSaco * Sacos, 2), na.rm = TRUE), Sacos = sum(Sacos), .groups = "drop")
 
 ## Otros ingresos, digitados en miles
 otros_ingresos <- .leer_analitica("ANOTROSINGRESOS") %>%
@@ -687,16 +731,122 @@ utilidad <- bind_rows(Ingresos = ingresos,
          UtAntesCorte = UtOperacional + OtrosIngresos - OtrosCostos - PuntosCompra,
          UtNeta = UtAntesCorte + Cortes)
 
-message("Utilidad en millones:\n",
-        paste(capture.output(utilidad %>%
-                               group_by(Anho = year(Fecha)) %>%
-                               summarise(across(Ingresos:UtNeta, ~ round(sum(.x) / 1e6, 2))) %>%
-                               as.data.frame() %>%
-                               print(row.names = FALSE, width = 200)), collapse = "\n"))
-message("Cortes con ajuste manual: ",
-        with(filter(cortes, !is.na(Ajuste)),
-             paste0(Sucursal, " ", format(Fecha, "%Y-%m"), " calculado ", round(Calculado), " y ajustado ",
-                    round(Ajuste), collapse = "; ")))
+message("Utilidad de las trilladoras en millones:\n", .resumen_anual(utilidad))
 rm(mezcla, cortes_erp, sin_kilos, sin_costo, costo_cisco)
+
+# Arenales ----
+## Sacos de 62,5 kg facturados por producto
+facturacion_arenales <- ConsultaSistema("syscafe",
+                                        sprintf("SELECT p.LinProCod, YEAR(f.FcnFec) AS Anho, MONTH(f.FcnFec) AS Mes,
+                                                        SUM(d.FcnSacLot) AS Sacos
+                                                 FROM FCTFACN1 d
+                                                 INNER JOIN FCTFACNA f ON d.FcnNum = f.FcnNum
+                                                 LEFT JOIN EXPPEDI1 p ON d.PdcCod = p.PdcCod AND d.PdcLin = p.PdcLin
+                                                 WHERE d.CiaCod = 10 AND
+                                                       d.FcnSucCod = 32 AND
+                                                       f.FcnEtd <> 'A' AND
+                                                       f.FcnFec >= '%s' AND
+                                                       f.FcnFec < '%s'
+                                                 GROUP BY p.LinProCod, YEAR(f.FcnFec), MONTH(f.FcnFec)",
+                                                format(fecha_ini, "%Y%m%d"),
+                                                format(fecha_ej + months(1), "%Y%m%d")
+                                                )
+                                        ) %>%
+  left_join(lineas_arenales, by = "LinProCod", relationship = "many-to-one") %>%
+  group_by(Fecha = make_date(Anho, Mes), Producto = coalesce(Producto, "SIN PRODUCTO")) %>%
+  summarise(Sacos = sum(Sacos, na.rm = TRUE), .groups = "drop")
+
+if (!nrow(facturacion_arenales)) stop("FCTFACN1 sin facturas de Arenales en el periodo", call. = FALSE)
+
+## Rechazos digitados en Analítica
+rechazos_arenales <- CargarDatos("ANRECHAZOSARE") %>%
+  transmute(Fecha = PrimerDia(as.Date(Fecha)), Producto = LimpiarNombres(Producto), Valor) %>%
+  filter(between(Fecha, fecha_ini, fecha_ej))
+
+## TRM del último día con dato de cada mes
+trm <- ConsultaSistema("syscafe",
+                       sprintf("SELECT MedFec AS Dia, MedTRM AS TRM
+                                FROM EXPMECAF
+                                WHERE MedTRM > 0 AND
+                                      MedFec >= '%s' AND
+                                      MedFec < '%s'",
+                               format(fecha_ini, "%Y%m%d"),
+                               format(fecha_ej + months(1), "%Y%m%d")
+                               )
+                       ) %>%
+  mutate(Dia = as.Date(Dia)) %>%
+  group_by(Fecha = PrimerDia(Dia)) %>%
+  slice_max(Dia, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  select(Fecha, TRM)
+
+## PyG por rubro y producto, con los ingresos en positivo
+pyg_arenales <- contabilidad %>%
+  filter(between(CtbCpbPro, 40000, 50000)) %>%
+  left_join(rubros_arenales, by = "Grupo", relationship = "many-to-one") %>%
+  left_join(lineas_arenales, by = c("CtbCpbPro" = "LinProCod"), relationship = "many-to-one") %>%
+  mutate(Rubro = case_when(CtaCod == 61351410010 & CtbCpbPro == 49999 & PerCod == 111 ~ "COMPRA DE EMPAQUE",
+                           Subgrupo == "INGRESOS OPERACIONALES POR VENTA DE EMPAQUE" ~ "VENTA DE EMPAQUE",
+                           grepl("FALTANTES DE CAFÉ|REINTEGRO DE COSTOS", Subgrupo) ~ "OTROS INGRESOS",
+                           Subgrupo == "FLETES DE COMPRA" ~ "FLETES DE COMPRA",
+                           TRUE ~ Rubro),
+         Categoria = case_when(Rubro == "COMPRA DE EMPAQUE" ~ "OTROS GASTOS",
+                               Rubro %in% c("VENTA DE EMPAQUE", "OTROS INGRESOS") ~ "OTROS INGRESOS",
+                               TRUE ~ Categoria),
+         # Los costos del producto 49999 son de consumo
+         Producto = case_when(Categoria == "COSTOS" & CtbCpbPro == 49999 ~ "CONSUMO",
+                              TRUE ~ coalesce(Producto, "SIN PRODUCTO")),
+         Valor = ifelse(Categoria %in% c("INGRESOS", "OTROS INGRESOS"), -Valor, Valor)) %>%
+  # Ajuste a los gastos financieros digitado en Analítica
+  bind_rows(.leer_analitica("ANFINARENALES") %>%
+              transmute(Fecha, Categoria = "OTROS GASTOS", Rubro = "FINANCIEROS", Producto = "AJUSTE",
+                        Valor = -Valor)) %>%
+  group_by(Fecha, Categoria, Rubro, Producto) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+sin_rubro <- pyg_arenales %>% filter(is.na(Categoria))
+if (nrow(sin_rubro)) warning(sprintf("Arenales: %.1f millones sin rubro no suman en el PyG, ver cuentas_sin_clasificar",
+                                     sum(sin_rubro$Valor) / 1e6), call. = FALSE)
+
+pyg_arenales <- pyg_arenales %>% filter(!is.na(Categoria))
+
+## Utilidad, con el 35 % de impuesto de renta en los meses con ganancia
+utilidad_arenales <- pyg_arenales %>%
+  mutate(Categoria = factor(Categoria,
+                            c("INGRESOS", "COSTOS", "COSTOS OPERACIONALES", "OTROS INGRESOS", "OTROS GASTOS"),
+                            c("Ingresos", "Costos", "CostosOperacionales", "OtrosIngresos", "OtrosGastos"))) %>%
+  group_by(Fecha, Categoria) %>%
+  summarise(Valor = sum(Valor), .groups = "drop") %>%
+  pivot_wider(names_from = Categoria, values_from = Valor, values_fill = 0, names_expand = TRUE) %>%
+  mutate(UtBruta = Ingresos - Costos,
+         UtOperacional = UtBruta - CostosOperacionales,
+         UtAntesImpuesto = UtOperacional + OtrosIngresos - OtrosGastos,
+         Impuesto = 0.35 * pmax(UtAntesImpuesto, 0),
+         UtNeta = UtAntesImpuesto - Impuesto)
+
+## Inventario y rotación en días, desde el mes anterior al periodo para tener el saldo inicial
+inventario_arenales <- ConsultaSistema("syscafe",
+                                       sprintf("SELECT CtbSldAno AS Anho, CtbSldMes AS Mes, SUM(CtbSldV2s) AS SaldoFin
+                                                FROM CTBSLDC4
+                                                WHERE CiaCod = 10 AND
+                                                      CONCAT(CtbSldCla, CtbSldGru, CtbSldMay,
+                                                             CtbSldSb1, CtbSldSb2) = '14301532' AND
+                                                      CtbSldMes BETWEEN 1 AND 12 AND
+                                                      CtbSldAno * 100 + CtbSldMes BETWEEN %s AND %s
+                                                GROUP BY CtbSldAno, CtbSldMes",
+                                               format(fecha_ini - months(1), "%Y%m"),
+                                               format(fecha_ej, "%Y%m")
+                                               )
+                                       ) %>%
+  mutate(Fecha = make_date(Anho, Mes)) %>%
+  arrange(Fecha) %>%
+  mutate(SaldoIni = lag(SaldoFin)) %>%
+  inner_join(select(utilidad_arenales, Fecha, Costos), by = "Fecha", relationship = "one-to-one") %>%
+  transmute(Fecha, SaldoIni, SaldoFin, Rotacion = 365 / 12 * (SaldoIni + SaldoFin) / 2 / Costos)
+
+message(sprintf("Arenales: %.0f sacos facturados, TRM en %d meses e inventario en %d meses",
+                sum(facturacion_arenales$Sacos), nrow(trm), nrow(inventario_arenales)))
+message("Utilidad de Arenales en millones:\n", .resumen_anual(utilidad_arenales))
+rm(sin_rubro)
 
 tictoc::toc()
