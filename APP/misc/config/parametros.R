@@ -1,5 +1,5 @@
 # Identidad y entorno ----
-tit_app <- "Trilladoras"
+tit_app <- "PyG Trilladoras"
 badge_estado <- "prototipo"
 url_portal <- "https://analitica.racafe.com/PortalAnalitica/"
 

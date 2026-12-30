@@ -9,7 +9,7 @@
   do.call(bs4Dash::bs4SidebarMenu, c(list(id = "menu_principal"), opciones))
 }
 
-sidebar <- bs4Dash::bs4DashSidebar(status = "danger", expandOnHover = FALSE,
+sidebar <- bs4Dash::bs4DashSidebar(status = "danger", expandOnHover = FALSE, collapsed = TRUE,
   # Con el sidebar colapsado, el nombre de la opción aparece a la derecha del icono, sin taparlo.
   shiny::tags$script(shiny::HTML(
     '$(function() { $(".main-sidebar").tooltip({selector: "[title]", placement: "right", container: "body",
