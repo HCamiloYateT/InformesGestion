@@ -179,50 +179,15 @@
   especificacion
 }
 
-## Detalle de un rubro de costos fijos: ejecución, año anterior y cumplimiento del presupuesto
-.detalle_costos_fijos <- function(periodo, rubro, sucursal) {
-  datos <- costos_fijos[(sucursal == "TOTAL" | costos_fijos$Sucursal == sucursal) &
-                          (rubro == "TOTAL" | .sin_clasificar(costos_fijos$Grupo) == rubro), ]
-  datos$Subgrupo <- .sin_clasificar(datos$Subgrupo)
-  anual <- .definir_periodo(periodo$mes, TRUE)
-  sumar <- function(desde, hasta, columna = "Valor") {
-    x <- .en_periodo(datos, desde, hasta)
-    tapply(x[[columna]], factor(x$Subgrupo, sort(unique(datos$Subgrupo))), sum, na.rm = TRUE, default = 0)
-  }
-  valores <- cbind(Mes = sumar(anual$hasta, anual$hasta), Acum = sumar(anual$desde, anual$hasta),
-                   MesAnt = sumar(anual$hasta_ant, anual$hasta_ant), AcumAnt = sumar(anual$desde_ant, anual$hasta_ant),
-                   Ppto = sumar(anual$hasta, anual$hasta, "Presupuesto"),
-                   PptoAcum = sumar(anual$desde, anual$hasta, "Presupuesto"))
-  valores <- valores[order(-valores[, "Acum"]), , drop = FALSE]
-  valores <- as.data.frame(rbind(valores, TOTAL = colSums(valores)))
-  # La proyección repite el mes en los que faltan del año
-  faltan <- 12 - as.integer(format(periodo$mes, "%m"))
-  cumplimiento <- cbind(valores$Mes / valores$Ppto, valores$Acum / valores$PptoAcum,
-                        (valores$Acum + valores$Mes * faltan) / (valores$PptoAcum + valores$Ppto * faltan))
-  corta <- function(x) paste(tools::toTitleCase(meses_abrev_es[as.integer(format(x, "%m"))]), format(x, "%Y"))
-  tabla <- data.frame(row.names(valores), lapply(valores[1:5], .formatear, "miles"),
-                      matrix(.formatear(cumplimiento, "porcentaje"), ncol = 3))
-  names(tabla) <- c("Concepto", corta(periodo$mes), paste("Acum.", format(periodo$mes, "%Y")), corta(anual$hasta_ant),
-                    paste("Acum.", periodo$anho_ant), "Presupuesto mes", "Cump. mes", "Cump. acum.", "Cump. proyectado")
-  excedido <- function(valor, indice, columna) {
-    x <- cumplimiento[indice, match(columna, names(tabla)) - 6]
-    if (is.finite(x) && x > 1.01) list(color = "#C0392B", fontWeight = "bold")
-  }
-  especificacion <- lapply(seq_along(tabla), function(i) {
-    list(name = if (i == 1) " ", style = if (i > 6) excedido)
-  })
-  racafeModulos::TablaVancouverDatos(tabla, col_specs = stats::setNames(especificacion, names(tabla)),
-                                     tabla_fn = .tabla_base)
+## Selector radial; sin el margen inferior del campo queda alineado con los botones
+.botones <- function(id, choices) {
+  botones <- racafeShiny::BotonesRadiales(id, choices = choices, color_activo = "#DA291C", size = "sm")
+  htmltools::tagQuery(botones)$find(".form-group")$addClass("mb-0")$allTags()
 }
 
 # UI ----
 .consolidado_ui <- function(id) {
   ns <- shiny::NS(id)
-  opciones <- function(nombre, choices) {
-    botones <- racafeShiny::BotonesRadiales(ns(nombre), choices = choices, color_activo = "#DA291C", size = "sm")
-    # Sin el margen inferior del campo quedan alineados con el botón de plegar
-    htmltools::tagQuery(botones)$find(".form-group")$addClass("mb-0")$allTags()
-  }
   caja <- function(nombre, texto, icono) {
     shiny::column(3, racafeModulos::cajaValor_ui(ns(paste0("caja_", nombre)), icono = icono, texto = texto,
       mostrar_boton = FALSE, compact = TRUE,
@@ -241,8 +206,8 @@
       left = shiny::div(shiny::h1(class = "mb-1", "Indicadores de gestión consolidados"),
                         shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
       right = shiny::tagList(
-        opciones("periodo", c("Acumulado", "Mensual")),
-        opciones("detalle", c("Sucursal", "Total")),
+        .botones(ns("periodo"), c("Acumulado", "Mensual")),
+        .botones(ns("detalle"), c("Sucursal", "Total")),
         racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns)))),
     shiny::fluidRow(caja("compras", "Compras (kg)", "scale-balanced"),
                     caja("despachos", "Despachos (sacos)", "truck"),
@@ -275,13 +240,7 @@
 # Server ----
 .consolidado_server <- function(id, mes) {
   shiny::moduleServer(id, function(input, output, session) {
-    elegida <- shiny::reactiveVal(NULL)
     periodo <- shiny::reactive(.definir_periodo(mes(), shiny::req(input$periodo) == "Acumulado"))
-    ## Universo de los detalles de entradas; el conteo distingue cada apertura
-    universo_proveedores <- shiny::reactiveVal(NULL)
-    universo_procedencia <- shiny::reactiveVal(NULL)
-    .proveedores_server("detalle_proveedores", universo_proveedores, periodo)
-    .procedencia_server("detalle_procedencia", universo_procedencia, periodo)
 
     ## Si hay alguna sección abierta las cierra todas; si no, las abre
     shiny::observeEvent(input$plegar, {
@@ -307,30 +266,31 @@
     caja("utilidad", utilidad, "UtNeta", "miles0")
 
     ## Tablas: las de esta lista abren un detalle al seleccionar un valor
-    detalle_entradas <- function(titulo, detalle, universo, contenido) {
-      list(titulo = titulo, footer = paste("Seleccione un valor para consultar el", tolower(detalle), "de la columna."),
-           modal_titulo_fn = function(sel) {
-             paste0(detalle, " \u2013 ", .nombre_universo(sel$col), ". ", periodo()$titulo)
-           },
+    # El universo es la celda elegida y el conteo distingue cada apertura
+    abrir <- function(nombre, footer, encabezado, ui, server, ...) {
+      universo <- shiny::reactiveVal(NULL)
+      id_detalle <- paste0("detalle_", nombre)
+      server(id_detalle, universo, periodo)
+      list(footer = footer, modal_titulo_fn = encabezado,
            modal_pre_fn = function(sel) {
-             universo(list(sucursal = sel$col, apertura = sum(universo()$apertura, 1)))
+             universo(list(rubro = sel$id, sucursal = sel$col, apertura = sum(universo()$apertura, 1)))
            },
-           modal_contenido_fn = function(sel) contenido)
+           modal_contenido_fn = function(sel) ui(session$ns(id_detalle)), ...)
+    }
+    titulo_entradas <- function(texto) {
+      function(sel) paste0(texto, " \u2013 ", .nombre_universo(sel$col), ". ", periodo()$titulo)
     }
     detalles <- list(
-      proveedores = detalle_entradas("Indicadores de proveedores", "Detalle de proveedores", universo_proveedores,
-                                     .proveedores_ui(session$ns("detalle_proveedores"))),
-      procedencia = detalle_entradas("Indicadores de procedencia", "Detalle de procedencia", universo_procedencia,
-                                     .procedencia_ui(session$ns("detalle_procedencia"))),
-      costos_fijos = list(
-        footer = "Seleccione un valor para ver el detalle del rubro.",
-        modal_titulo_fn = function(sel) paste0("Costos fijos (miles de $COP): ", sel$id, ", ", sel$col),
-        modal_contenido_fn = function(sel) .detalle_costos_fijos(periodo(), sel$id, sel$col)),
-      ut_neta = list(
-        footer = "Seleccione un valor para ver cómo se forma la utilidad neta.",
-        modal_titulo_fn = function(sel) paste0("Utilidad neta: ", sel$col, ", ", periodo()$titulo),
-        modal_pre_fn = function(sel) elegida(sel$col),
-        modal_contenido_fn = function(sel) plotly::plotlyOutput(session$ns("cascada"), height = "480px")))
+      proveedores = abrir("proveedores", "Seleccione un valor para consultar el detalle de proveedores de la columna.",
+        titulo_entradas("Detalle de proveedores"), .proveedores_ui, .proveedores_server,
+        titulo = "Indicadores de proveedores"),
+      procedencia = abrir("procedencia", "Seleccione un valor para consultar el detalle de procedencia de la columna.",
+        titulo_entradas("Detalle de procedencia"), .procedencia_ui, .procedencia_server,
+        titulo = "Indicadores de procedencia"),
+      costos_fijos = abrir("costos_fijos", "Seleccione un valor para ver el detalle del rubro.",
+        function(sel) "Detalle de costos fijos", .costos_fijos_ui, .costos_fijos_server),
+      ut_neta = abrir("ut_neta", "Seleccione un valor para ver cómo se forma la utilidad neta.",
+        function(sel) "Detalle de utilidad neta", .utilidad_neta_ui, .utilidad_neta_server))
 
     lapply(names(.tablas_consolidado), function(nombre) {
       filas <- shiny::reactive({
@@ -351,16 +311,6 @@
         racafeModulos::TablaVancouver(nombre, data = datos, col_specs = especificaciones,
           tabla_fn = .tabla_trilladoras, sortable = FALSE, searchable = FALSE, descargable = FALSE, page_size = 50)
       }
-    })
-
-    output$cascada <- racafeShiny::racafeRenderPlotly({
-      shiny::req(elegida())
-      datos <- .en_periodo(utilidad, periodo()$desde, periodo()$hasta)
-      valor <- vapply(names(.conceptos_pyg), function(x) .valores(datos, x)[[elegida()]], numeric(1)) / 1000
-      # Los costos restan en la cascada
-      resta <- names(valor) %in% c("CostosFijos", "CostosVariables", "OtrosCostos", "PuntosCompra")
-      racafeGraph::racafeWaterfallChart(unname(.conceptos_pyg), unname(ifelse(resta, -valor, valor)),
-        ifelse(grepl("^Ut", names(valor)), "total", "relative"), unidad = "Miles de $COP")
     })
   })
 }

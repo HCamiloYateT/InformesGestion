@@ -100,7 +100,7 @@
 }
 
 .indicadores <- function(...) {
-  valores <- c(...)
+  valores <- list(...)
   tarjetas <- lapply(names(valores), function(x) racafeForms::racafeMetric(valores[[x]], x, padding = "compact"))
   do.call(racafeForms::racafeMetricGrid, c(tarjetas, columns = 4L))
 }
@@ -120,12 +120,8 @@
 }
 .marca_pareto <- function(valor, ...) if (identical(valor, "Sí")) list(color = "#1A7A5E", fontWeight = "bold")
 
-## Selector de condición Pareto y su filtro
-.selector_pareto <- function(id) {
-  filtro <- racafeShiny::BotonesRadiales(id, choices = c("Todos", "Pareto", "No Pareto"), color_activo = "#DA291C",
-                                         size = "sm")
-  htmltools::tagQuery(filtro)$find(".form-group")$addClass("mb-0")$allTags()
-}
+## Filtro por condición Pareto
+.selector_pareto <- function(id) .botones(id, c("Todos", "Pareto", "No Pareto"))
 .filtrar_pareto <- function(datos, condicion) {
   if (.texto(condicion) %in% c("", "Todos")) datos else datos[(datos$Pareto == "Sí") == (condicion == "Pareto"), ]
 }
