@@ -33,6 +33,14 @@ fecha_ini <- PrimerDia(fecha_ej - years(1), uni = "year")
     filter(Item != "TOTAL")
 }
 
+## Mes y acumulado del año de cada mes, para lo que no se puede sumar en la app
+.por_periodo <- function(datos) {
+  acumulado <- lapply(seq(fecha_ini, fecha_ej, by = "month"), function(mes) {
+    datos %>% filter(year(Fecha) == year(mes), Fecha <= mes) %>% mutate(Fecha = mes)
+  })
+  bind_rows(MES = datos, ACUMULADO = bind_rows(acumulado), .id = "Periodo")
+}
+
 ## Pareto: cuántos orígenes hay y cuántos concentran cerca del 80 % de los kilos
 .pareto <- function(datos, tipo) {
   datos %>%
@@ -222,18 +230,33 @@ entradas_origen <- ConsultaSistema("cafesys",
 if (!nrow(entradas_origen)) stop("REGTRN sin entradas en el periodo", call. = FALSE)
 
 ## Paretos del mes y del acumulado, por sucursal y total de trilladoras
-origen_mes <- entradas_origen %>%
+origen_periodos <- entradas_origen %>%
   bind_rows(mutate(entradas_origen, Sucursal = "TOTAL")) %>%
   group_by(Sucursal, Fecha, Proveedor, CodMun) %>%
-  summarise(Kilos = sum(Kilos), .groups = "drop")
+  summarise(Kilos = sum(Kilos), .groups = "drop") %>%
+  .por_periodo()
 
-origen_acum <- lapply(seq(fecha_ini, fecha_ej, by = "month"), function(mes) {
-  origen_mes %>% filter(year(Fecha) == year(mes), Fecha <= mes) %>% mutate(Fecha = mes)
-})
-
-origen_periodos <- bind_rows(MES = origen_mes, ACUMULADO = bind_rows(origen_acum), .id = "Periodo")
 paretos <- bind_rows(.pareto(mutate(origen_periodos, Origen = Proveedor), "PROVEEDORES"),
                      .pareto(mutate(origen_periodos, Origen = as.character(CodMun)), "MUNICIPIOS"))
+
+## Score de cumplimiento ponderado por kilos
+# Sin score se estima con el percentil 40 de la sucursal en el mes o, si no hay, con el 20 de todas.
+# En el acumulado cuenta el mayor score mensual de cada proveedor en la sucursal
+score_periodos <- entradas_origen %>%
+  group_by(Sucursal, Fecha, Proveedor) %>%
+  summarise(Kilos = sum(Kilos), Score = first(Score), .groups = "drop") %>%
+  group_by(Sucursal, Fecha) %>%
+  mutate(Score = coalesce(Score, quantile(Score, 0.4, na.rm = TRUE, names = FALSE))) %>%
+  ungroup() %>%
+  mutate(Score = coalesce(Score, quantile(Score, 0.2, na.rm = TRUE, names = FALSE))) %>%
+  .por_periodo() %>%
+  group_by(Periodo, Sucursal, Fecha, Proveedor) %>%
+  summarise(Kilos = sum(Kilos), Score = max(Score), .groups = "drop")
+
+score_proveedores <- score_periodos %>%
+  bind_rows(mutate(score_periodos, Sucursal = "TOTAL")) %>%
+  group_by(Periodo, Sucursal, Fecha) %>%
+  summarise(Score = weighted.mean(Score, Kilos), .groups = "drop")
 
 ## Traslados recibidos en Arenales
 tras_arenales <- ConsultaSistema("syscafe",
@@ -374,7 +397,7 @@ message(sprintf("Sacos: %.0f producidos, %.0f despachados y %.0f despachados sin
                 sum(produccion$Valor), sum(despachos$Valor), sum(despachos$Valor[despachos$Item == "SIN PRODUCTO"])))
 message(sprintf("Rechazos: %.0f. Reclamos: %.0f. Preparaciones sin marca: %d",
                 sum(rechazos$Valor), sum(reclamos$Valor), sum(is.na(superiores$Superior))))
-rm(res_diario, municipios, scores, origen_mes, origen_acum, origen_periodos, tras_arenales, movimientos,
+rm(res_diario, municipios, scores, origen_periodos, score_periodos, tras_arenales, movimientos,
    traslados, desp_trilladoras, maestro_superiores, desp_superiores)
 
 # Contabilidad ----
