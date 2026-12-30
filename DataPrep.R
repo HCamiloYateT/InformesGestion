@@ -19,7 +19,7 @@ fecha_ini <- PrimerDia(fecha_ej - years(1), uni = "year")
   datos <- CargarDatos(tabla) %>%
     mutate(Fecha = PrimerDia(as.Date(Fecha)), Sucursal = LimpiarNombres(Sucursal)) %>%
     filter(between(Fecha, fecha_ini, fecha_ej))
-  extra <- setdiff(datos$Sucursal, sucs$Sucursal)
+  extra <- setdiff(datos$Sucursal, c(sucs$Sucursal, "TOTAL"))
   if (length(extra)) warning(tabla, ": se omiten sucursales desconocidas: ", toString(extra), call. = FALSE)
   filter(datos, Sucursal %in% sucs$Sucursal)
 }
@@ -290,8 +290,10 @@ movimientos <- ConsultaSistema("cafesys",
 if (!nrow(movimientos)) stop("EXCMVI sin movimientos en el periodo", call. = FALSE)
 
 ## Trillas para terceros
-trillas_terceros <- bind_rows(.leer_analitica("ANTRILLTEREXC"), .leer_analitica("ANTRILLTERCOP")) %>%
-  transmute(Sucursal, Fecha, Item = "TRILLAS PARA TERCEROS", Valor)
+trillas_terceros <- bind_rows("EXCELSOS" = .leer_analitica("ANTRILLTEREXC"),
+                              "CONSUMOS Y PASILLAS SACOS DE 70KG" = .leer_analitica("ANTRILLTERCOP"),
+                              .id = "Producto") %>%
+  transmute(Sucursal, Fecha, Item = "TRILLAS PARA TERCEROS", Producto, Valor)
 
 ## Traslados entre trilladoras
 traslados <- .leer_analitica("ANTRASLADOS") %>% transmute(Sucursal, Fecha, Item = "EXCELSOS", Valor)
@@ -354,6 +356,132 @@ message(sprintf("Sacos: %.0f producidos, %.0f despachados y %.0f despachados sin
 message(sprintf("Rechazos: %.0f. Reclamos: %.0f. Preparaciones sin marca: %d",
                 sum(rechazos$Valor), sum(reclamos$Valor), sum(is.na(superiores$Superior))))
 rm(res_diario, municipios, scores, origen_mes, origen_acum, origen_periodos, tras_arenales, movimientos,
-   trillas_terceros, traslados, desp_trilladoras, maestro_superiores, desp_superiores)
+   traslados, desp_trilladoras, maestro_superiores, desp_superiores)
+
+# Contabilidad ----
+## Cuentas del ERP
+cuentas <- ConsultaSistema("syscafe", "SELECT c.SucCod, c.CtaCod, c.CtaNom, c.CtaIndPyG, t.TGrpActDes AS Tipo,
+                                              g.DesTipGto AS Grupo, s.SgpNom AS Subgrupo
+                                       FROM NCUENTAS c
+                                       LEFT JOIN TipoGast g ON c.CtaGrpCod = g.CodTipGto
+                                       LEFT JOIN TipGrpAc t ON g.TGrpActId = t.TGrpActId
+                                       LEFT JOIN NSubgrup s ON c.CtaSgpCod = s.SgpCod
+                                       WHERE c.CiaCod = 10 AND
+                                             c.CtaCod >= '4' AND
+                                             c.CtaCod < '80'") %>%
+  mutate(CtaCod = as.numeric(CtaCod),
+         across(c(CtaNom, Tipo, Grupo, Subgrupo), ~ na_if(LimpiarNombres(.x), "")))
+
+## Movimientos contables de las sucursales y de los productos de Arenales
+contabilidad <- ConsultaSistema("syscafe",
+                                sprintf("SELECT SucCod, CtbCecCos, CtbCtaBat AS CtaCod, CtbCpbPro, PerCod,
+                                                CtbCpbAno AS Anho, CtbCpbMes AS Mes, SUM(CtbValBat) AS Valor
+                                         FROM CTBCPBM1
+                                         WHERE CiaCod = 10 AND
+                                               CtbCtaBat >= '4' AND
+                                               CtbCtaBat < '80' AND
+                                               (SucCod IN (%s) OR CtbCpbPro BETWEEN 40000 AND 50000) AND
+                                               CtbCpbMes BETWEEN 1 AND 12 AND
+                                               CtbCpbAno * 100 + CtbCpbMes BETWEEN %s AND %s
+                                         GROUP BY SucCod, CtbCecCos, CtbCtaBat, CtbCpbPro, PerCod,
+                                                  CtbCpbAno, CtbCpbMes",
+                                        paste(sucs$SucCod, collapse = ", "),
+                                        format(fecha_ini, "%Y%m"),
+                                        format(fecha_ej, "%Y%m")
+                                        )
+                                ) %>%
+  mutate(CtaCod = as.numeric(CtaCod), Fecha = make_date(Anho, Mes)) %>%
+  left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
+  left_join(cuentas, by = c("SucCod", "CtaCod"), relationship = "many-to-one")
+
+if (!nrow(contabilidad)) stop("CTBCPBM1 sin movimientos en el periodo", call. = FALSE)
+
+## Cuentas de Arenales sin clasificar, solo para informar en Admin
+cuentas_sin_clasificar <- contabilidad %>%
+  filter(between(CtbCpbPro, 40000, 50000)) %>%
+  mutate(Motivo = case_when(is.na(CtaNom) & is.na(CtaIndPyG) ~ "No existe en NCUENTAS",
+                            !CtaIndPyG %in% "S" ~ "No está marcada para el PyG",
+                            is.na(Grupo) & is.na(Subgrupo) ~ "Sin grupo ni subgrupo",
+                            is.na(Grupo) ~ "Sin grupo",
+                            is.na(Subgrupo) ~ "Sin subgrupo")) %>%
+  filter(!is.na(Motivo)) %>%
+  group_by(SucCod, CtaCod, CtaNom, Grupo, Subgrupo, Motivo, Fecha) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+## Contabilidad de las trilladoras: sin el tercero 99 ni las cuentas que el informe excluye
+cont_trilladoras <- contabilidad %>%
+  filter(Sucursal != "ARENALES", CtaIndPyG == "S", !PerCod %in% 99,
+         !CtaCod %in% c(73013515050, 73013520050, 73013526050, 73013530050, 73013535050, 73013550050, 73013555050))
+
+message(sprintf("Contabilidad: %d registros. Arenales: %d cuentas sin clasificar", nrow(contabilidad),
+                n_distinct(cuentas_sin_clasificar$SucCod, cuentas_sin_clasificar$CtaCod)))
+rm(cuentas)
+
+# Ingresos y costos de trilladoras ----
+## Costo estándar por saco, producto y año
+costo_estandar <- CargarDatos("ANCOSTOEST") %>%
+  transmute(Anho = as.numeric(Fecha), Sucursal = LimpiarNombres(Sucursal), Producto = LimpiarNombres(Producto),
+            CostoEstandar = Valor)
+
+## Ingresos: sacos despachados por su costo estándar. Las trillas para terceros usan el de su producto
+ingresos <- despachos %>%
+  filter(Item != "TRILLAS PARA TERCEROS") %>%
+  mutate(Producto = Item) %>%
+  bind_rows(trillas_terceros) %>%
+  mutate(Anho = year(Fecha)) %>%
+  left_join(costo_estandar, by = c("Anho", "Sucursal", "Producto"), relationship = "many-to-one")
+
+sin_costo <- ingresos %>% filter(is.na(CostoEstandar), coalesce(Valor, 0) != 0) %>% distinct(Anho, Sucursal, Producto)
+if (nrow(sin_costo)) warning("Despachos sin costo estándar, no suman ingresos: ",
+                             paste(sin_costo$Anho, sin_costo$Sucursal, sin_costo$Producto, collapse = "; "),
+                             call. = FALSE)
+
+ingresos <- ingresos %>%
+  group_by(Sucursal, Fecha, Item) %>%
+  summarise(Valor = sum(Valor * CostoEstandar, na.rm = TRUE), .groups = "drop")
+
+## Presupuesto mensual de costos fijos. La tabla guarda el valor del año en miles
+ppto_fijos <- CargarDatos("ANPYGPTCOS") %>%
+  mutate(Anho = as.numeric(Fecha), across(c(Sucursal, Tipo, Grupo, Subgrupo), LimpiarNombres)) %>%
+  filter(Tipo == "FIJO", Sucursal %in% setdiff(sucs$Sucursal, "ARENALES")) %>%
+  group_by(Anho, Sucursal, Grupo, Subgrupo) %>%
+  summarise(Presupuesto = sum(ValPtoCostos, na.rm = TRUE) * 1000 / 12, .groups = "drop") %>%
+  inner_join(tibble(Fecha = seq(fecha_ini, fecha_ej, by = "month"), Anho = year(Fecha)), by = "Anho",
+             relationship = "many-to-many") %>%
+  select(-Anho)
+
+## Costos fijos por grupo y subgrupo, sin puntos de compra
+costos_fijos <- cont_trilladoras %>%
+  filter(Tipo == "FIJO", !CtbCecCos %in% puntos_compra$CtbCecCos, !grepl("TRILLA", CtaNom)) %>%
+  group_by(Sucursal, Fecha, Grupo, Subgrupo) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop") %>%
+  full_join(ppto_fijos, by = c("Sucursal", "Fecha", "Grupo", "Subgrupo"), relationship = "one-to-one") %>%
+  filter(!Grupo %in% c("VIGILANCIA", "PREDIAL Y ALUMBRADO"),
+         !Subgrupo %in% c("PUNTO DE COMPRA", "PUNTOS DE COMPRA", "IMPUESTOS ASUMIDOS")) %>%
+  mutate(Valor = coalesce(Valor, 0),
+         # Los beneficios por mera liberalidad no se presupuestan: se toma lo ejecutado
+         Presupuesto = ifelse(Subgrupo %in% "BENEFICIOS MERA LIBERALIDAD", Valor, coalesce(Presupuesto, 0)))
+
+## Energía y movilizadores digitados en Analítica. Hasta 2025 el valor de la energía está en miles
+energia <- bind_rows("ENERGÍA KW" = .leer_analitica("ANKWENERGIA"),
+                     "ENERGÍA ELÉCTRICA" = .leer_analitica("ANVALENERGIA") %>%
+                       mutate(Valor = ifelse(year(Fecha) < 2026, Valor * 1000, Valor)),
+                     "MOVILIZADORES" = .leer_analitica("ANMOVILIZADORES"), .id = "Item")
+
+## Costos variables, sin las movilizaciones de los puntos de compra
+costos_variables <- cont_trilladoras %>%
+  filter(Tipo == "VARIABLE", Grupo == "MOVILIZACIÓN", !CtbCecCos %in% puntos_compra$CtbCecCos,
+         !grepl("TRASLADO CASA", CtaNom)) %>%
+  mutate(Item = "MOVILIZACIONES") %>%
+  bind_rows(energia) %>%
+  filter(Sucursal != "ARENALES") %>%
+  group_by(Sucursal, Fecha, Item) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+message(sprintf("Millones: %.1f ingresos, %.1f fijos (presupuesto %.1f), %.1f energía y %.1f movilizaciones",
+                sum(ingresos$Valor) / 1e6, sum(costos_fijos$Valor) / 1e6, sum(costos_fijos$Presupuesto) / 1e6,
+                sum(costos_variables$Valor[costos_variables$Item == "ENERGÍA ELÉCTRICA"]) / 1e6,
+                sum(costos_variables$Valor[costos_variables$Item == "MOVILIZACIONES"]) / 1e6))
+rm(trillas_terceros, sin_costo, ppto_fijos, energia)
 
 tictoc::toc()
