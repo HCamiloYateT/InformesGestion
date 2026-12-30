@@ -1,3 +1,10 @@
+# Meses del año del último cierre, del más reciente al más antiguo: el año anterior se usa para comparar ----
+.meses_analisis <- function(cierre) {
+  meses <- as.integer(format(cierre, "%m")):1
+  stats::setNames(format(cierre, paste0("%Y-", sprintf("%02d", meses), "-01")),
+                  paste(tools::toTitleCase(meses_es[meses]), format(cierre, "%Y")))
+}
+
 # Periodo de análisis y el mismo periodo del año anterior ----
 .definir_periodo <- function(mes, acumulado) {
   desde <- if (acumulado) racafeCore::PrimerDia(mes, uni = "year") else mes

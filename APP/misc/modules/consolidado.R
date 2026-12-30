@@ -136,8 +136,12 @@
     items <- c("PLANTA DE PERSONAL TOTAL", "HORAS EXTRAS", "HORAS EXTRAS - CANTIDAD EMPLEADOS",
                "COSTO $ HORAS EXTRAS", "NÚMERO DE ACCIDENTES", "CANTIDAD EN DÍAS DE AUSENCIA - ACCIDENTES")
     lapply(items, function(x) {
-      .fila(x, .valores(datos[datos$Item == x, ], promedio = x == "PLANTA DE PERSONAL TOTAL"),
-            if (x == "COSTO $ HORAS EXTRAS") "dinero" else "coma")
+      del_item <- datos[datos$Item == x & datos$Sucursal %in% .trilladoras, ]
+      es_planta <- x == "PLANTA DE PERSONAL TOTAL"
+      valor <- .valores(del_item, promedio = es_planta)
+      # El total de la planta es el promedio entre trilladoras
+      if (es_planta) valor[["TOTAL"]] <- mean(del_item$Valor)
+      .fila(x, valor, if (x == "COSTO $ HORAS EXTRAS") "dinero" else "coma")
     })
   }
 )
