@@ -13,7 +13,7 @@ La sección Admin solo aparece para los administradores: el grupo Analítica y l
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
 La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, que genera `DataPrep.R`; Git lo excluye.
-Hoy muestra datos el Consolidado. El mes se elige en Filtros; en la vista se cambia entre
+Hoy muestra datos el Consolidado. El mes se elige en el encabezado; en la vista se cambia entre
 acumulado o mensual y sucursal o total.
 
 ## Estructura
