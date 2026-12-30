@@ -16,7 +16,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 
 ## Estructura
 
-- `DataPrep.R`: preparación de maestros, movimientos de lotes y contabilidad.
+- `DataPrep.R`: preparación de datos, por partes.
 - `APP/misc/config`: título, sucursales y grupos con acceso global.
 - `APP/misc/compartido`: identidad y permisos de la sesión.
 - `APP/misc/modules`: vistas de los informes y de Admin.
@@ -24,16 +24,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 
 ## Preparación de datos
 
-Ejecute `source("DataPrep.R", encoding = "UTF-8")` desde la raíz o recorra sus secciones en orden en RStudio.
-Requiere racafeBD, racafeCore, dplyr, readxl y las conexiones corporativas a Cafesys, ContabRacafe y Analítica.
+`DataPrep.R` se construye por partes. Hoy define el periodo (desde enero del año anterior al último mes cerrado),
+las sucursales y los puntos de compra. Requiere racafeCore, racafeBD, tidyverse, lubridate y tictoc.
 
-Lee desde enero del año anterior hasta el último mes cerrado y deja en memoria:
-
-- `maestros`: catálogos, lotes con movimiento, personas y cuentas del ERP.
-- `movimientos`: producción y despachos por lote y mes.
-- `contabilidad`: valores mensuales por cuenta, con el grupo y subgrupo de NCUENTAS.
-- `admin`: combinaciones de preparaciones superiores y cuentas de Arenales sin clasificar.
-
-Defina `ruta_insumos` al inicio del script. La carpeta predeterminada es `DataPrep/insumos`, con
-MaestroSuperiores.xlsx y Scores.xlsx. Si falta alguno, consulte `maestros$pendientes`.
-Los campos sin clasificación y los proveedores sin score quedan en NA.
+Para agregar un punto de compra, incluya una fila con su centro de costos en `puntos_compra`.
