@@ -35,8 +35,9 @@ operación, los ingresos y costos de las trilladoras y su utilidad, por sucursal
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `entradas_puntos`, `costos_puntos` e `ingresos_puntos`: de los puntos de compra.
-- `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta. En `cortes`, `Ajuste` es el valor
-  fijado a mano que reemplaza el calculado.
+- `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
+- `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:
+  de Arenales. Cada grupo de cuentas del ERP pasa a un rubro del PyG en `rubros_arenales`.
 - `contabilidad` y `cuentas_sin_clasificar`: base contable y cuentas de Arenales por corregir en el ERP.
 - `entradas_arenales` y `despachos_arenales`: sacos de 62,5 kg.
 
@@ -45,3 +46,6 @@ Necesita MaestroSuperiores.xlsx y Scores.xlsx en la raíz.
 Requiere racafeCore, racafeBD, tidyverse, lubridate, readxl, tictoc y las conexiones a Cafesys, ContabRacafe y Analítica.
 
 Para agregar un punto de compra, incluya una fila con su centro de costos en `puntos_compra`.
+
+Por validar al final: la app anterior fijaba a mano los cortes de Medellín de enero (71.075,85) y febrero de 2025
+(110.711,93). Hoy se usan los calculados.
