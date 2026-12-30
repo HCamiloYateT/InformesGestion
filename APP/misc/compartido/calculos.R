@@ -5,7 +5,8 @@
   nombre <- function(x) paste(meses_es[as.integer(format(x, "%m"))], "de", format(x, "%Y"))
   list(mes = mes, acumulado = acumulado, desde = desde, hasta = mes,
        desde_ant = anterior(desde), hasta_ant = anterior(mes),
-       titulo = paste0(if (acumulado && desde < mes) "Enero a ", nombre(mes)), anho_ant = format(anterior(mes), "%Y"))
+       titulo = sub("^(.)", "\\U\\1", paste0(if (acumulado && desde < mes) "enero a ", nombre(mes)), perl = TRUE),
+       anho_ant = format(anterior(mes), "%Y"))
 }
 
 .en_periodo <- function(datos, desde, hasta) datos[datos$Fecha >= desde & datos$Fecha <= hasta, ]

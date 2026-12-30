@@ -1,11 +1,29 @@
-# Cálculos por trilladora ----
+# Orden de la vista ----
 .trilladoras <- c("BACHUÉ", "MEDELLÍN", "POPAYÁN", "ARMENIA", "PEREIRA", "BUCARAMANGA", "HUILA")
+.productos <- c("EXCELSOS", "SUPREMOS, DUNKIN Y MILLSTONE", "PRODUCTO DE COLOMBIA", "PRACTICES", "4C Y CRECER",
+                "CERTIFICADOS", "REGIONALES", "PERFIL DE TAZA", "FINCA", "A LA MEDIDA",
+                "CONSUMOS Y PASILLAS SACOS DE 70KG", "TRILLAS PARA TERCEROS")
+.rubros_fijos <- c("MANO DE OBRA DIRECTA", "MANTENIMIENTO SUCURSALES", "FUNCIONAMIENTO", "SERVICIOS PÚBLICOS",
+                   "SEGUROS SUCURSALES", "COSTOS DE VIAJE SUCURSALES", "COSTOS LEGALES SUCURSALES")
+.rubros_puntos <- c(.rubros_fijos, "ENERGÍA", "MOVILIZACIÓN", "OTROS VARIABLES")
 .conceptos_pyg <- c(Ingresos = "INGRESOS", CostosFijos = "COSTOS FIJOS", CostosVariables = "COSTOS VARIABLES",
                     UtOperacional = "UTILIDAD OPERACIONAL", OtrosIngresos = "OTROS INGRESOS",
                     OtrosCostos = "OTROS COSTOS", PuntosCompra = "COSTOS DE PUNTOS DE COMPRA",
                     UtAntesCorte = "UTILIDAD ANTES DEL CORTE", Cortes = "RESULTADO DEL CORTE",
                     UtNeta = "UTILIDAD NETA")
+.secciones_consolidado <- c(compras = "Compras", entradas = "Entradas", produccion = "Producción",
+                            despachos = "Despachos", rechazos = "Rechazos", reclamos = "Reclamaciones",
+                            ingresos = "Ingresos (Miles de $COP)", costos_fijos = "Costos Fijos (Miles de $COP)",
+                            costos_variables = "Costos Variables (Miles de $COP)",
+                            ut_operacional = "Utilidad Operacional (Miles de $COP)",
+                            otros_ingresos = "Otros Ingresos (Miles de $COP)",
+                            otros_costos = "Otros Costos (Miles de $COP)",
+                            puntos_compra = "Costos Punto de Compra (Miles de $COP)",
+                            ut_antes_corte = "Utilidad Antes del Corte (Miles de $COP)",
+                            cortes = "Resultado del Corte (Miles de $COP)", ut_neta = "Utilidad Neta (Miles de $COP)",
+                            talento = "Indicadores de Talento Humano")
 
+# Filas de las tablas ----
 ## Una columna de los datos sumada por trilladora y en total; con promedio = TRUE usa la media de los meses
 .valores <- function(datos, columna = "Valor", promedio = FALSE) {
   sucursal <- factor(datos$Sucursal, .trilladoras)
@@ -14,160 +32,149 @@
   c(valor, TOTAL = sum(valor))
 }
 
-## Fila de una tabla: texto con formato y color de cada celda
-.fila <- function(grupo, concepto, valor, formato = "coma", color = "#212529", resaltar = FALSE) {
+## Los datos que traen su propio total no se suman
+.directo <- function(datos, columna) stats::setNames(datos[[columna]], datos$Sucursal)
+
+.sin_clasificar <- function(x) ifelse(is.na(x), "SIN CLASIFICAR", as.character(x))
+
+## Fila de una tabla: textos con formato y, si la fila se resalta, el color de cada celda
+.fila <- function(concepto, valor, formato = "coma", color = NULL) {
   columnas <- c(.trilladoras, "TOTAL")
-  list(grupo = grupo, texto = c(Concepto = concepto, stats::setNames(.formatear(valor[columnas], formato), columnas)),
-       color = rep_len(color, length(columnas)), resaltar = resaltar)
+  if (!is.null(color)) color <- c(Concepto = "#212529", stats::setNames(rep_len(color, length(columnas)), columnas))
+  list(texto = c(Concepto = concepto, stats::setNames(.formatear(valor[columnas], formato), columnas)), color = color)
 }
 
-## Una fila por cada valor de una columna y su total
-.filas_detalle <- function(grupo, datos, detalle, formato = "coma") {
-  datos[[detalle]] <- ifelse(is.na(datos[[detalle]]), "SIN CLASIFICAR", as.character(datos[[detalle]]))
-  filas <- lapply(split(datos, datos[[detalle]]), function(x) .fila(grupo, x[[detalle]][1], .valores(x), formato))
-  c(unname(filas), list(.fila(grupo, "TOTAL", .valores(datos), formato, resaltar = TRUE)))
+## Los rubros en su orden, aunque estén en cero, y el total. Un rubro nuevo con valor aparece al final
+.filas_detalle <- function(datos, detalle, orden, formato = "coma") {
+  rubro <- .sin_clasificar(datos[[detalle]])
+  nuevos <- setdiff(sort(unique(rubro[!datos$Valor %in% 0])), orden)
+  filas <- lapply(c(orden, nuevos), function(x) .fila(x, .valores(datos[rubro == x, ]), formato))
+  c(filas, list(.fila("TOTAL", .valores(datos), formato)))
 }
 
-## Filas del estado de resultados, con la utilidad en verde o rojo
-.filas_pyg <- function(datos) {
-  lapply(names(.conceptos_pyg), function(concepto) {
-    valor <- .valores(datos, concepto)
-    es_resultado <- grepl("^Ut|^Cortes", concepto)
-    .fila("", .conceptos_pyg[[concepto]], valor, "miles0", if (es_resultado) .color_meta(valor, 0) else "#212529",
-          resaltar = es_resultado)
-  })
+## Sobre despachos: hasta 0,5 % está bien y hasta 2 % es aceptable
+.fila_tasa <- function(concepto, datos, despachado) {
+  valor <- .valores(datos) / .valores(despachado)
+  list(.fila(concepto, valor, "porcentaje", .color_meta(valor, 0.005, menor = TRUE, limite = 0.02)))
 }
 
-.filas_operacion <- function(periodo) {
-  leer <- function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
-  tipo <- if (periodo$acumulado) "ACUMULADO" else "MES"
-  del_periodo <- function(datos) datos[datos$Periodo == tipo & datos$Fecha == periodo$mes, ]
-  # Los paretos y el score ya traen su total, no se suman
-  directo <- function(datos, columna) stats::setNames(datos[[columna]], datos$Sucursal)
-  pareto <- del_periodo(paretos)
-  proveedores <- pareto[pareto$Tipo == "PROVEEDORES", ]
-  origenes <- pareto[pareto$Tipo == "MUNICIPIOS", ]
-  comprado <- .valores(leer(compras), "Kilos")
-  presupuesto <- .valores(leer(ppto_compras), "Presupuesto")
-  despachado <- .valores(leer(despachos))
-  superior <- leer(despachos_superiores)
-  superior <- .valores(superior, "Superiores") / .valores(superior, "Total")
-  # Hasta 0,5 % de los despachos está bien y hasta 2 % es aceptable
-  tasa <- function(grupo, concepto, datos) {
-    valor <- .valores(leer(datos)) / despachado
-    list(.fila(grupo, concepto, valor, "porcentaje", .color_meta(valor, 0.005, menor = TRUE, limite = 0.02), TRUE))
+## Resultado del PyG en verde o rojo
+.fila_utilidad <- function(datos, concepto) {
+  valor <- .valores(datos, concepto)
+  list(.fila("TOTAL", valor, "miles", .color_meta(valor, 0)))
+}
+
+## Una función por tabla: recibe `leer`, que filtra el periodo, y el periodo
+.tablas_consolidado <- list(
+  compras = function(leer, periodo) {
+    comprado <- .valores(leer(compras), "Kilos")
+    presupuesto <- .valores(leer(ppto_compras), "Presupuesto")
+    list(.fila("PRESUPUESTO DE COMPRAS", presupuesto),
+         .fila("COMPRAS REALIZADAS", comprado),
+         .fila("CUMPLIMIENTO %", comprado / presupuesto, "porcentaje", .color_meta(comprado / presupuesto, 1)))
+  },
+  entradas = function(leer, periodo) list(.fila("TOTAL", .valores(leer(entradas), "Kilos"))),
+  entradas_ind = function(leer, periodo) {
+    tipo <- if (periodo$acumulado) "ACUMULADO" else "MES"
+    del_periodo <- function(datos) datos[datos$Periodo == tipo & datos$Fecha == periodo$mes, ]
+    pareto <- del_periodo(paretos)
+    proveedores <- pareto[pareto$Tipo == "PROVEEDORES", ]
+    origenes <- pareto[pareto$Tipo == "MUNICIPIOS", ]
+    list(.fila("NÚMERO DE PROVEEDORES", .directo(proveedores, "Cantidad")),
+         .fila("PROVEEDORES PARETO", .directo(proveedores, "Pareto")),
+         .fila("SCORE PONDERADO", .directo(del_periodo(score_proveedores), "Score")),
+         .fila("NÚMERO DE MUNICIPIOS", .directo(origenes, "Cantidad")),
+         .fila("MUNICIPIOS PARETO", .directo(origenes, "Pareto")))
+  },
+  produccion = function(leer, periodo) .filas_detalle(leer(produccion), "Item", .productos),
+  despachos = function(leer, periodo) .filas_detalle(leer(despachos), "Item", .productos),
+  superiores = function(leer, periodo) {
+    datos <- leer(despachos_superiores)
+    valor <- .valores(datos, "Superiores") / .valores(datos, "Total")
+    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje", .color_meta(valor, meta_superiores)))
+  },
+  rechazos = function(leer, periodo) .filas_detalle(leer(rechazos), "Item", .productos),
+  rechazos_ind = function(leer, periodo) {
+    .fila_tasa("% DE RECHAZOS SOBRE DESPACHOS", leer(rechazos), leer(despachos))
+  },
+  reclamos = function(leer, periodo) .filas_detalle(leer(reclamos), "Item", .productos),
+  reclamos_ind = function(leer, periodo) {
+    .fila_tasa("% DE RECLAMOS SOBRE DESPACHOS", leer(reclamos), leer(despachos))
+  },
+  ingresos = function(leer, periodo) .filas_detalle(leer(ingresos), "Item", .productos, "miles"),
+  costos_fijos = function(leer, periodo) .filas_detalle(leer(costos_fijos), "Grupo", .rubros_fijos, "miles"),
+  costos_fijos_ind = function(leer, periodo) {
+    valor <- .valores(leer(costos_fijos)) / .valores(leer(costos_fijos), "Presupuesto")
+    list(.fila("% DE CUMPLIMIENTO", valor, "porcentaje", .color_meta(valor, 1, menor = TRUE)))
+  },
+  costos_variables = function(leer, periodo) {
+    datos <- leer(costos_variables)
+    variable <- function(item, ...) .valores(datos[datos$Item == item, ], ...)
+    meta <- function(item) .directo(metas_sacos[metas_sacos$Item == item, ], "Meta")[c(.trilladoras, "TOTAL")]
+    producido <- .valores(leer(produccion))
+    kw_saco <- variable("ENERGÍA KW") / producido
+    movilizacion_saco <- variable("MOVILIZACIONES") / producido
+    list(.fila("ENERGÍA (KW)", variable("ENERGÍA KW")),
+         .fila("COSTO DE ENERGÍA (MILES $COP)", variable("ENERGÍA ELÉCTRICA"), "miles0"),
+         .fila("KW POR SACO", kw_saco, "numero", .color_meta(kw_saco, meta("KW POR SACO"), menor = TRUE)),
+         .fila("NÚMERO DE MOVILIZADORES", variable("MOVILIZADORES", promedio = TRUE)),
+         .fila("COSTO DE MOVILIZACIÓN (MILES $COP)", variable("MOVILIZACIONES"), "miles0"),
+         .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", movilizacion_saco, "dinero",
+               .color_meta(movilizacion_saco, meta("COSTO DE MOVILIZACIÓN POR SACO"), menor = TRUE)))
+  },
+  ut_operacional = function(leer, periodo) .fila_utilidad(leer(utilidad), "UtOperacional"),
+  otros_ingresos = function(leer, periodo) list(.fila("TOTAL", .valores(leer(otros_ingresos)), "miles")),
+  otros_costos = function(leer, periodo) {
+    .filas_detalle(leer(otros_costos), "Item", c("COSTOS DE RECHAZOS", "COSTO DE CISCO", "OTROS COSTOS"), "miles")
+  },
+  puntos_compra = function(leer, periodo) .filas_detalle(leer(costos_puntos), "Grupo", .rubros_puntos, "miles"),
+  ut_antes_corte = function(leer, periodo) .fila_utilidad(leer(utilidad), "UtAntesCorte"),
+  cortes = function(leer, periodo) .fila_utilidad(leer(utilidad), "Cortes"),
+  ut_neta = function(leer, periodo) .fila_utilidad(leer(utilidad), "UtNeta"),
+  talento = function(leer, periodo) {
+    datos <- leer(talento_humano)
+    items <- c("PLANTA DE PERSONAL TOTAL", "HORAS EXTRAS", "HORAS EXTRAS - CANTIDAD EMPLEADOS",
+               "COSTO $ HORAS EXTRAS", "NÚMERO DE ACCIDENTES", "CANTIDAD EN DÍAS DE AUSENCIA - ACCIDENTES")
+    lapply(items, function(x) {
+      .fila(x, .valores(datos[datos$Item == x, ], promedio = x == "PLANTA DE PERSONAL TOTAL"),
+            if (x == "COSTO $ HORAS EXTRAS") "dinero" else "coma")
+    })
   }
+)
 
-  c(list(.fila("Compras (kg)", "COMPRAS REALIZADAS", comprado),
-         .fila("Compras (kg)", "PRESUPUESTO DE COMPRAS", presupuesto),
-         .fila("Compras (kg)", "CUMPLIMIENTO %", comprado / presupuesto, "porcentaje",
-               .color_meta(comprado / presupuesto, 1), TRUE),
-         .fila("Entradas (kg)", "TOTAL", .valores(leer(entradas), "Kilos"), resaltar = TRUE),
-         .fila("Entradas (kg)", "NÚMERO DE PROVEEDORES", directo(proveedores, "Cantidad")),
-         .fila("Entradas (kg)", "PROVEEDORES PARETO", directo(proveedores, "Pareto")),
-         .fila("Entradas (kg)", "SCORE PONDERADO", directo(del_periodo(score_proveedores), "Score")),
-         .fila("Entradas (kg)", "NÚMERO DE MUNICIPIOS", directo(origenes, "Cantidad")),
-         .fila("Entradas (kg)", "MUNICIPIOS PARETO", directo(origenes, "Pareto"))),
-    .filas_detalle("Producción (sacos de 70 kg)", leer(produccion), "Item"),
-    .filas_detalle("Despachos (sacos de 70 kg)", leer(despachos), "Item"),
-    list(.fila("Despachos (sacos de 70 kg)", "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", superior, "porcentaje",
-               .color_meta(superior, meta_superiores), TRUE)),
-    .filas_detalle("Rechazos (sacos)", leer(rechazos), "Item"),
-    tasa("Rechazos (sacos)", "% DE RECHAZOS SOBRE DESPACHOS", rechazos),
-    .filas_detalle("Reclamos (sacos)", leer(reclamos), "Item"),
-    tasa("Reclamos (sacos)", "% DE RECLAMOS SOBRE DESPACHOS", reclamos))
+# Presentación de las tablas ----
+## Base corporativa: textos a la izquierda y valores a la derecha
+.tabla_base <- function(datos, ...) {
+  racafeShiny::racafeTableVancouver(datos, header_color = "#495057", header_width = 1.5, decimals = NULL,
+                                    align = c("left", rep("right", ncol(datos) - 1)), ...)
 }
 
-.filas_costos_fijos <- function(periodo) {
-  fijos <- .en_periodo(costos_fijos, periodo$desde, periodo$hasta)
-  cumplimiento <- .valores(fijos) / .valores(fijos, "Presupuesto")
-  c(.filas_detalle("", fijos, "Grupo", "miles0"),
-    list(.fila("", "% DE EJECUCIÓN DEL PRESUPUESTO", cumplimiento, "porcentaje",
-               .color_meta(cumplimiento, 1, menor = TRUE), TRUE)))
-}
-
-.filas_ingresos_costos <- function(periodo) {
-  leer <- function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
-  variables <- leer(costos_variables)
-  variable <- function(item, ...) .valores(variables[variables$Item == item, ], ...)
-  meta <- function(item) {
-    metas <- metas_sacos[metas_sacos$Item == item, ]
-    stats::setNames(metas$Meta, metas$Sucursal)[c(.trilladoras, "TOTAL")]
-  }
-  producido <- .valores(leer(produccion))
-  kw_saco <- variable("ENERGÍA KW") / producido
-  movilizacion_saco <- variable("MOVILIZACIONES") / producido
-  grupo <- "Energía y movilización"
-
-  c(.filas_detalle("Ingresos (miles de $COP)", leer(ingresos), "Item", "miles0"),
-    list(.fila(grupo, "ENERGÍA (KW)", variable("ENERGÍA KW")),
-         .fila(grupo, "COSTO DE ENERGÍA (MILES $COP)", variable("ENERGÍA ELÉCTRICA"), "miles0"),
-         .fila(grupo, "KW POR SACO", kw_saco, "numero", .color_meta(kw_saco, meta("KW POR SACO"), menor = TRUE), TRUE),
-         .fila(grupo, "NÚMERO DE MOVILIZADORES", variable("MOVILIZADORES", promedio = TRUE)),
-         .fila(grupo, "COSTO DE MOVILIZACIÓN (MILES $COP)", variable("MOVILIZACIONES"), "miles0"),
-         .fila(grupo, "COSTO DE MOVILIZACIÓN POR SACO ($COP)", movilizacion_saco, "dinero",
-               .color_meta(movilizacion_saco, meta("COSTO DE MOVILIZACIÓN POR SACO"), menor = TRUE), TRUE),
-         .fila("Otros ingresos (miles de $COP)", "TOTAL", .valores(leer(otros_ingresos)), "miles0", resaltar = TRUE)),
-    .filas_detalle("Otros costos (miles de $COP)", leer(otros_costos), "Item", "miles0"),
-    .filas_detalle("Costos de puntos de compra (miles de $COP)", leer(costos_puntos), "Grupo", "miles0"))
-}
-
-.filas_talento <- function(periodo) {
-  datos <- .en_periodo(talento_humano, periodo$desde, periodo$hasta)
-  formatos <- c("PLANTA DE PERSONAL TOTAL" = "coma", "HORAS EXTRAS" = "coma",
-                "HORAS EXTRAS - CANTIDAD EMPLEADOS" = "coma", "COSTO $ HORAS EXTRAS" = "dinero",
-                "NÚMERO DE ACCIDENTES" = "coma", "CANTIDAD EN DÍAS DE AUSENCIA - ACCIDENTES" = "coma")
-  lapply(names(formatos), function(item) {
-    .fila("", item, .valores(datos[datos$Item == item, ], promedio = item == "PLANTA DE PERSONAL TOTAL"),
-          formatos[[item]])
-  })
-}
-
-# Tablas ----
-## Las filas pasan a un data frame de textos que conserva colores, grupos y filas resaltadas como atributos.
-## Con solo_total = TRUE queda únicamente la columna TOTAL
-.datos_tabla <- function(filas, solo_total = FALSE) {
-  datos <- as.data.frame(do.call(rbind, lapply(filas, `[[`, "texto")), check.names = FALSE)
-  colores <- do.call(rbind, lapply(filas, `[[`, "color"))
-  if (solo_total) {
-    datos <- datos[c("Concepto", "TOTAL")]
-    colores <- colores[, ncol(colores), drop = FALSE]
-  }
-  structure(datos, colores = colores,
-            grupos = vapply(filas, `[[`, "", "grupo"), resaltadas = vapply(filas, `[[`, NA, "resaltar"))
-}
-
+## Columnas iguales en todas las tablas. Con solo TOTAL se angosta; en pantallas pequeñas se desplaza
 .tabla_trilladoras <- function(datos, ...) {
-  colores <- attr(datos, "colores")
-  grupos <- attr(datos, "grupos")
-  resaltadas <- which(attr(datos, "resaltadas"))
-  solo_total <- ncol(datos) == 2
-  tabla <- racafeShiny::racafeTableVancouver(datos, total_rows = FALSE, row_padding = 3,
-    width = if (solo_total) "560px" else "100%", min_width = if (!solo_total) 980,
-    align = c("left", rep("right", ncol(datos) - 1)), labels = c(Concepto = " "))
-  # Anchos fijos para que cada trilladora quede en la misma posición en todas las tablas
-  if (!solo_total) tabla <- gt::cols_width(tabla, Concepto ~ gt::pct(28), gt::everything() ~ gt::pct(9))
-  if (length(resaltadas)) {
-    tabla <- gt::tab_style(tabla, gt::cell_text(weight = "bold"), gt::cells_body(rows = resaltadas))
+  if (ncol(datos) == 2) {
+    tabla <- gt::tab_options(.tabla_base(datos, width = "560px", ...), table.align = "left")
+    return(gt::cols_width(tabla, Concepto ~ gt::pct(70), gt::everything() ~ gt::pct(30)))
   }
-  for (color in setdiff(unique(c(colores)), "#212529")) for (i in seq_len(ncol(colores))) {
-    filas <- which(colores[, i] == color)
-    if (length(filas)) {
-      tabla <- gt::tab_style(tabla, gt::cell_text(color = color), gt::cells_body(columns = i + 1, rows = filas))
-    }
+  gt::cols_width(.tabla_base(datos, min_width = "1050px", ...), Concepto ~ gt::pct(28), gt::everything() ~ gt::pct(9))
+}
+
+## Color y negrilla de las filas resaltadas
+.especificaciones <- function(filas) {
+  estilo <- function(valor, indice, columna) {
+    color <- filas()[[indice]]$color
+    if (!is.null(color)) list(color = color[[columna]], fontWeight = "bold")
   }
-  # Se agregan de abajo hacia arriba porque gt deja de primero el último grupo
-  if (any(nzchar(grupos))) for (grupo in rev(unique(grupos))) {
-    tabla <- gt::tab_row_group(tabla, label = grupo, rows = which(grupos == grupo), id = grupo)
-  }
-  gt::tab_options(tabla, table.align = "left", row_group.font.weight = "bold", row_group.background.color = "#F5F6F7")
+  columnas <- c("Concepto", .trilladoras, "TOTAL")
+  especificacion <- stats::setNames(rep(list(list(style = estilo)), length(columnas)), columnas)
+  especificacion$Concepto$name <- " "
+  especificacion
 }
 
 ## Detalle de un rubro de costos fijos: ejecución, año anterior y cumplimiento del presupuesto
 .detalle_costos_fijos <- function(periodo, rubro, sucursal) {
   datos <- costos_fijos[(sucursal == "TOTAL" | costos_fijos$Sucursal == sucursal) &
-                          (rubro == "TOTAL" | costos_fijos$Grupo %in% rubro), ]
-  datos$Subgrupo <- ifelse(is.na(datos$Subgrupo), "SIN CLASIFICAR", datos$Subgrupo)
+                          (rubro == "TOTAL" | .sin_clasificar(costos_fijos$Grupo) == rubro), ]
+  datos$Subgrupo <- .sin_clasificar(datos$Subgrupo)
   anual <- .definir_periodo(periodo$mes, TRUE)
   sumar <- function(desde, hasta, columna = "Valor") {
     x <- .en_periodo(datos, desde, hasta)
@@ -184,46 +191,74 @@
   cumplimiento <- cbind(valores$Mes / valores$Ppto, valores$Acum / valores$PptoAcum,
                         (valores$Acum + valores$Mes * faltan) / (valores$PptoAcum + valores$Ppto * faltan))
   corta <- function(x) paste(tools::toTitleCase(meses_abrev_es[as.integer(format(x, "%m"))]), format(x, "%Y"))
-  tabla <- data.frame(row.names(valores), lapply(valores[1:5], .formatear, "miles0"),
+  tabla <- data.frame(row.names(valores), lapply(valores[1:5], .formatear, "miles"),
                       matrix(.formatear(cumplimiento, "porcentaje"), ncol = 3))
-  names(tabla) <- c(" ", corta(periodo$mes), paste("Acum.", format(periodo$mes, "%Y")), corta(anual$hasta_ant),
+  names(tabla) <- c("Concepto", corta(periodo$mes), paste("Acum.", format(periodo$mes, "%Y")), corta(anual$hasta_ant),
                     paste("Acum.", periodo$anho_ant), "Presupuesto mes", "Cump. mes", "Cump. acum.", "Cump. proyectado")
-  salida <- racafeShiny::racafeTableVancouver(tabla, align = c("left", rep("right", 8)), row_padding = 3,
-                                              min_width = 900, source_note = "Valores en miles de $COP.")
-  for (i in 1:3) {
-    excedidos <- which(is.finite(cumplimiento[, i]) & cumplimiento[, i] > 1.01)
-    if (length(excedidos)) {
-      salida <- gt::tab_style(salida, gt::cell_text(color = "#C0392B", weight = "bold"),
-                              gt::cells_body(columns = i + 6, rows = excedidos))
-    }
+  excedido <- function(valor, indice, columna) {
+    x <- cumplimiento[indice, match(columna, names(tabla)) - 6]
+    if (is.finite(x) && x > 1.01) list(color = "#C0392B", fontWeight = "bold")
   }
-  salida
+  especificacion <- lapply(seq_along(tabla), function(i) {
+    list(name = if (i == 1) " ", style = if (i > 6) excedido)
+  })
+  racafeModulos::TablaVancouverDatos(tabla, col_specs = stats::setNames(especificacion, names(tabla)),
+                                     tabla_fn = .tabla_base)
 }
 
 # UI ----
-.secciones_consolidado <- c("sec_resultado", "sec_operacion", "sec_fijos", "sec_ingresos", "sec_talento")
-
 .consolidado_ui <- function(id) {
   ns <- shiny::NS(id)
-  seccion <- function(nombre, titulo, ...) racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...)
   opciones <- function(nombre, choices) {
     botones <- racafeShiny::BotonesRadiales(ns(nombre), choices = choices, color_activo = "#DA291C", size = "sm")
     # Sin el margen inferior del campo quedan alineados con el botón de plegar
     htmltools::tagQuery(botones)$find(".form-group")$addClass("mb-0")$allTags()
   }
+  caja <- function(nombre, texto, icono) {
+    shiny::column(3, racafeModulos::cajaValor_ui(ns(paste0("caja_", nombre)), icono = icono, texto = texto,
+      mostrar_boton = FALSE, compact = TRUE,
+      footer = shiny::textOutput(ns(paste0("anterior_", nombre)), inline = TRUE)))
+  }
+  tabla <- function(nombre, titulo = NULL, ...) {
+    shiny::div(class = if (!is.null(titulo)) "mt-3",
+      racafeModulos::TablaVancouverUI(ns(nombre), titulo, ..., searchable = FALSE, descargable = FALSE))
+  }
+  seccion <- function(nombre, ...) {
+    titulo <- .secciones_consolidado[[nombre]]
+    racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, header = shiny::h5(class = "mb-0", titulo), ...)
+  }
   shiny::tags$main(class = "template-main",
     shiny::tagAppendAttributes(class = "mb-3", racafeForms::racafeActionBar(
-      left = shiny::h1(shiny::textOutput(ns("titulo"), inline = TRUE)),
+      left = shiny::div(shiny::h1(class = "mb-1", "Indicadores de gestión consolidados"),
+                        shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
       right = shiny::tagList(
         opciones("periodo", c("Acumulado", "Mensual")),
         opciones("detalle", c("Sucursal", "Total")),
         racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns)))),
-    shiny::uiOutput(ns("indicadores")),
-    seccion("sec_resultado", "Resultado (miles de $COP)", shiny::uiOutput(ns("resultado-tabla"))),
-    seccion("sec_operacion", "Operación", shiny::uiOutput(ns("operacion"))),
-    seccion("sec_fijos", "Costos fijos (miles de $COP)", shiny::uiOutput(ns("fijos-tabla"))),
-    seccion("sec_ingresos", "Ingresos y otros costos", shiny::uiOutput(ns("ingresos_costos"))),
-    seccion("sec_talento", "Talento humano", shiny::uiOutput(ns("talento"))))
+    shiny::fluidRow(caja("compras", "Compras (kg)", "scale-balanced"),
+                    caja("despachos", "Despachos (sacos)", "truck"),
+                    caja("fijos", "Costos fijos (miles de $COP)", "coins"),
+                    caja("utilidad", "Utilidad neta (miles de $COP)", "chart-line")),
+    seccion("compras", tabla("compras")),
+    seccion("entradas", tabla("entradas"), tabla("entradas_ind", "Indicadores de Entradas")),
+    seccion("produccion", tabla("produccion")),
+    seccion("despachos", tabla("despachos"),
+      tabla("superiores", "Preparaciones Superiores",
+        footer = "Indicador calculado a partir de las preparaciones y defectos de cada lote despachado")),
+    seccion("rechazos", tabla("rechazos"), tabla("rechazos_ind")),
+    seccion("reclamos", tabla("reclamos"), tabla("reclamos_ind")),
+    seccion("ingresos", tabla("ingresos")),
+    seccion("costos_fijos", shiny::uiOutput(ns("costos_fijos-tabla")),
+      tabla("costos_fijos_ind", "Ejecución de Presupuesto")),
+    seccion("costos_variables", tabla("costos_variables")),
+    seccion("ut_operacional", tabla("ut_operacional")),
+    seccion("otros_ingresos", tabla("otros_ingresos")),
+    seccion("otros_costos", tabla("otros_costos")),
+    seccion("puntos_compra", tabla("puntos_compra")),
+    seccion("ut_antes_corte", tabla("ut_antes_corte")),
+    seccion("cortes", tabla("cortes")),
+    seccion("ut_neta", shiny::uiOutput(ns("ut_neta-tabla"))),
+    seccion("talento", tabla("talento")))
 }
 
 # Server ----
@@ -231,46 +266,61 @@
   shiny::moduleServer(id, function(input, output, session) {
     elegida <- shiny::reactiveVal(NULL)
     periodo <- shiny::reactive(.definir_periodo(mes(), shiny::req(input$periodo) == "Acumulado"))
-    tabla <- function(filas) .datos_tabla(filas, solo_total = shiny::req(input$detalle) == "Total")
 
     ## Si hay alguna sección abierta las cierra todas; si no, las abre
     shiny::observeEvent(input$plegar, {
-      abrir <- !any(vapply(.secciones_consolidado, function(x) isTRUE(input[[x]]), NA))
-      for (seccion in .secciones_consolidado) racafeShiny::racafeUpdateCollapsible(session, seccion, abrir)
+      secciones <- names(.secciones_consolidado)
+      abrir <- !any(vapply(secciones, function(x) isTRUE(input[[x]]), NA))
+      for (seccion in secciones) racafeShiny::racafeUpdateCollapsible(session, seccion, abrir)
     })
 
-    output$titulo <- shiny::renderText(paste("Consolidado:", periodo()$titulo))
+    output$periodo_titulo <- shiny::renderText(periodo()$titulo)
 
-    ## Totales del periodo frente al año anterior
-    output$indicadores <- racafeShiny::racafeRenderUI({
-      p <- periodo()
-      indicador <- function(nombre, datos, columna, formato = "coma") {
-        total <- function(desde, hasta) {
-          .formatear(.valores(.en_periodo(datos, desde, hasta), columna)[["TOTAL"]], formato)
-        }
-        racafeForms::racafeMetric(total(p$desde, p$hasta), nombre,
-                                  detail = paste0(p$anho_ant, ": ", total(p$desde_ant, p$hasta_ant)))
+    ## Cajas: total del periodo y el del año anterior
+    caja <- function(nombre, datos, columna, formato = "coma") {
+      total <- function(desde, hasta) .valores(.en_periodo(datos, desde, hasta), columna)[["TOTAL"]]
+      racafeModulos::cajaValor_server(paste0("caja_", nombre), formato = formato,
+        valor_r = shiny::reactive(total(periodo()$desde, periodo()$hasta)))
+      output[[paste0("anterior_", nombre)]] <- shiny::renderText({
+        paste0(periodo()$anho_ant, ": ", .formatear(total(periodo()$desde_ant, periodo()$hasta_ant), formato))
+      })
+    }
+    caja("compras", compras, "Kilos")
+    caja("despachos", despachos, "Valor")
+    caja("fijos", costos_fijos, "Valor", "miles0")
+    caja("utilidad", utilidad, "UtNeta", "miles0")
+
+    ## Tablas: costos fijos y utilidad neta abren un detalle al seleccionar un valor
+    detalles <- list(
+      costos_fijos = list(
+        footer = "Seleccione un valor para ver el detalle del rubro.",
+        modal_titulo_fn = function(sel) paste0("Costos fijos (miles de $COP): ", sel$id, ", ", sel$col),
+        modal_contenido_fn = function(sel) .detalle_costos_fijos(periodo(), sel$id, sel$col)),
+      ut_neta = list(
+        footer = "Seleccione un valor para ver cómo se forma la utilidad neta.",
+        modal_titulo_fn = function(sel) paste0("Utilidad neta: ", sel$col, ", ", periodo()$titulo),
+        modal_pre_fn = function(sel) elegida(sel$col),
+        modal_contenido_fn = function(sel) plotly::plotlyOutput(session$ns("cascada"), height = "480px")))
+
+    lapply(names(.tablas_consolidado), function(nombre) {
+      filas <- shiny::reactive({
+        p <- periodo()
+        .tablas_consolidado[[nombre]](function(datos) .en_periodo(datos, p$desde, p$hasta), p)
+      })
+      datos <- shiny::reactive({
+        textos <- as.data.frame(do.call(rbind, lapply(filas(), `[[`, "texto")), check.names = FALSE)
+        if (shiny::req(input$detalle) == "Total") textos[c("Concepto", "TOTAL")] else textos
+      })
+      especificaciones <- .especificaciones(filas)
+      if (nombre %in% names(detalles)) {
+        do.call(racafeModulos::TablaVancouverCeldas, c(detalles[[nombre]],
+          list(id = nombre, data = datos, id_col = "Concepto", col_specs = especificaciones,
+               datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = .tabla_trilladoras))))
+      } else {
+        racafeModulos::TablaVancouver(nombre, data = datos, col_specs = especificaciones,
+          tabla_fn = .tabla_trilladoras, sortable = FALSE, searchable = FALSE, descargable = FALSE, page_size = 50)
       }
-      racafeForms::racafeMetricGrid(columns = 4L,
-        indicador("Compras (kg)", compras, "Kilos"),
-        indicador("Despachos (sacos)", despachos, "Valor"),
-        indicador("Costos fijos (miles)", costos_fijos, "Valor", "miles0"),
-        indicador("Utilidad neta (miles)", utilidad, "UtNeta", "miles0"))
     })
-
-    ## Tablas de solo lectura
-    output$operacion <- racafeShiny::racafeRenderUI(.tabla_trilladoras(tabla(.filas_operacion(periodo()))))
-    output$ingresos_costos <- racafeShiny::racafeRenderUI(
-      .tabla_trilladoras(tabla(.filas_ingresos_costos(periodo()))))
-    output$talento <- racafeShiny::racafeRenderUI(.tabla_trilladoras(tabla(.filas_talento(periodo()))))
-
-    ## Resultado: cada valor abre la cascada de su trilladora
-    racafeModulos::TablaVancouverCeldas("resultado", id_col = "Concepto", datos_fn = .tabla_trilladoras,
-      data = shiny::reactive(tabla(.filas_pyg(.en_periodo(utilidad, periodo()$desde, periodo()$hasta)))),
-      footer = "Seleccione un valor para ver cómo se forma la utilidad neta de esa trilladora.",
-      modal_titulo_fn = function(sel) paste0("Utilidad neta: ", sel$col, ", ", periodo()$titulo),
-      modal_pre_fn = function(sel) elegida(sel$col),
-      modal_contenido_fn = function(sel) plotly::plotlyOutput(session$ns("cascada"), height = "480px"))
 
     output$cascada <- racafeShiny::racafeRenderPlotly({
       shiny::req(elegida())
@@ -281,13 +331,5 @@
       racafeGraph::racafeWaterfallChart(unname(.conceptos_pyg), unname(ifelse(resta, -valor, valor)),
         ifelse(grepl("^Ut", names(valor)), "total", "relative"), unidad = "Miles de $COP")
     })
-
-    ## Costos fijos: cada valor abre el detalle del rubro
-    racafeModulos::TablaVancouverCeldas("fijos", id_col = "Concepto", datos_fn = .tabla_trilladoras,
-      data = shiny::reactive(tabla(.filas_costos_fijos(periodo()))),
-      footer = "Seleccione un valor para ver el detalle del rubro.",
-      seleccion_permitida = function(sel) !startsWith(sel$id, "%"),
-      modal_titulo_fn = function(sel) paste0("Costos fijos: ", sel$id, ", ", sel$col),
-      modal_contenido_fn = function(sel) .detalle_costos_fijos(periodo(), sel$id, sel$col))
   })
 }
