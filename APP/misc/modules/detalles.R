@@ -54,10 +54,20 @@
 ## Nota con el tamaño de las notas de las tablas
 .nota <- function(...) racafeForms::racafeNoticeList(c(...), variant = "footnote", font_size = 11)
 
-## Tabla de un detalle; el buscador, los filtros y la descarga son los del detalle
-.tabla_ui <- function(id, titulo = NULL, footer = NULL) {
-  racafeModulos::TablaVancouverUI(id, titulo, footer = footer, searchable = FALSE, descargable = FALSE)
+## Tabla de un detalle; el buscador, los filtros y la descarga son los del detalle.
+## Las largas van completas, con desplazamiento y el encabezado siempre visible
+.tabla_ui <- function(id, titulo = NULL, footer = NULL, larga = FALSE) {
+  tabla <- racafeModulos::TablaVancouverUI(id, titulo, footer = footer, searchable = FALSE, descargable = FALSE)
+  if (!larga) return(tabla)
+  shiny::div(class = "tabla-larga", tabla, shiny::tags$style(shiny::HTML(paste(
+    '.tabla-larga [id$="-tabla-tabla"]{max-height:480px;overflow:auto;}',
+    ".tabla-larga div:has(>table){overflow:visible!important;}",
+    ".tabla-larga thead{position:sticky;top:0;z-index:1;background:#fff;}"))))
 }
+.sin_paginas <- 1e5
+
+## Agrega o quita un elemento de los expandidos
+.alternar <- function(abiertos, id) if (id %in% abiertos) setdiff(abiertos, id) else c(abiertos, id)
 
 # Server ----
 ## `valores` y `notas` traen los textos de las cajas ya con formato, o NULL si no hay registros

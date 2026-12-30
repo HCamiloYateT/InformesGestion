@@ -28,13 +28,14 @@ descarga a la derecha y contenido. Los archivos quedan en pesos.
 - **Procedencia:** `Pergamino` separa el pergamino seco (tipo 1, calidad 1) de los demás. Las coordenadas de los
   municipios son las de `ANDIVIPOLA`; las de las trilladoras, `.ubicacion_trilladoras` en `parametros.R`. Los rótulos que
   taparían a otro aparecen al acercar el mapa.
-- **Preparaciones superiores:** lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
+- **Preparaciones superiores:** se abre por nombre comercial, marca, preparación con su defecto y lote.
+  Lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
 - **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo desde el 101%.
 - **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
 
-La ayuda de cada sección cita sus tablas: la descripción está en `.catalogo` y las de cada sección, en `.fuentes`
-(`consolidado.R`). Si cambia una fuente en `DataPrep.R`, se cambia también ahí.
+La ayuda de cada sección está en `.fuentes` (`consolidado.R`): dice qué significa el dato y quién lo digita, sin nombres
+de tablas. Las secciones que no están ahí no llevan ayuda.
 
 ## Descarga en Excel
 
@@ -66,7 +67,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `score_proveedores`: score de cumplimiento ponderado del mes y del acumulado, por sucursal y total.
 - `score_mensual`: score de cada proveedor por sucursal y mes; `Estimado` marca los que no tienen score propio.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
-- `superiores` y `despachos_superiores`: combinaciones para marcar y sacos despachados por preparación y defecto.
+- `superiores` y `despachos_superiores`: combinaciones para marcar y sacos despachados por lote.
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `entradas_puntos`, `costos_puntos` e `ingresos_puntos`: de los puntos de compra.
