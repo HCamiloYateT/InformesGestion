@@ -1,7 +1,6 @@
 tictoc::tic("Informes de gestión de trilladoras")
 print(paste0("*********** ", Sys.time(), " ***********"))
 setwd("/home/compartido/APP/2_InformacionFinanciera/InformesGestionTrilladoras")
-# El proceso programado arranca sin UTF-8 y daña tildes y eñes
 invisible(Sys.setlocale("LC_CTYPE", "C.UTF-8"))
 Sys.setenv(TZ = "America/Bogota")
 options(dplyr.summarise.inform = FALSE, scipen = 999)
