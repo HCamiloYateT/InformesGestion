@@ -485,12 +485,14 @@ ingresos <- ingresos %>%
 ## Presupuesto mensual de costos fijos. La tabla guarda el valor del año en miles
 ppto_fijos <- CargarDatos("ANPYGPTCOS") %>%
   mutate(Anho = as.numeric(Fecha), across(c(Sucursal, Tipo, Grupo, Subgrupo), LimpiarNombres)) %>%
-  filter(Tipo == "FIJO", Sucursal %in% setdiff(sucs$Sucursal, "ARENALES")) %>%
+  filter(Tipo == "FIJOS", Sucursal %in% setdiff(sucs$Sucursal, "ARENALES")) %>%
   group_by(Anho, Sucursal, Grupo, Subgrupo) %>%
   summarise(Presupuesto = sum(ValPtoCostos, na.rm = TRUE) * 1000 / 12, .groups = "drop") %>%
   inner_join(tibble(Fecha = seq(fecha_ini, fecha_ej, by = "month"), Anho = year(Fecha)), by = "Anho",
              relationship = "many-to-many") %>%
   select(-Anho)
+
+if (!nrow(ppto_fijos)) stop("ANPYGPTCOS sin presupuesto de costos fijos en el periodo", call. = FALSE)
 
 ## Costos fijos por grupo y subgrupo, sin puntos de compra
 costos_fijos <- cont_trilladoras %>%
