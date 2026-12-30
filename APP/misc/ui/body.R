@@ -15,5 +15,9 @@
 
 body <- bs4Dash::bs4DashBody(
   .recursos_compartidos,
-  racafeShiny::racafeLoaderUI(startup = FALSE, busy = TRUE, triggers = c(actualizar = "BTN_Actualizar")),
+  racafeShiny::racafeLoaderUI(startup = FALSE, busy = TRUE, triggers = c(actualizar = "BTN_Actualizar"),
+    animaciones = list(
+      calculando = racafeShiny::racafePreloaderAnimado("general"),
+      actualizar = racafeShiny::racafePreloaderAnimado("actualizar")
+    )),
   shiny::uiOutput("informe_sesion"))
