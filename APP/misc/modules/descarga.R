@@ -8,7 +8,8 @@
 .destinos <- list(
   compras = c(seccion = "COMPRAS"),
   entradas = c(seccion = "ENTRADAS", "TOTAL" = "ENTRADAS REALIZADAS"),
-  entradas_ind = c(seccion = "ENTRADAS", "MUNICIPIOS PARETO" = "NÚMERO DE PARETO"),
+  proveedores = c(seccion = "ENTRADAS"),
+  procedencia = c(seccion = "ENTRADAS", "MUNICIPIOS PARETO" = "NÚMERO DE PARETO"),
   produccion = c(seccion = "PRODUCCIÓN", "TOTAL" = "TOTAL PRODUCCIÓN"),
   despachos = c(seccion = "DESPACHOS", "TOTAL" = "TOTAL DESPACHOS"),
   superiores = c(seccion = "DESPACHOS",
@@ -51,9 +52,7 @@
 .valores_trilladoras <- function(periodo, tablas = names(.destinos)) {
   leer <- function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
   oportunidad <- function(leer, periodo) {
-    tipo <- if (periodo$acumulado) "ACUMULADO" else "MES"
-    datos <- oportunidad_logistica[oportunidad_logistica$Periodo == tipo & oportunidad_logistica$Fecha == periodo$mes, ]
-    list(.fila("OPORTUNIDAD LOGÍSTICA", .directo(datos, "Valor")))
+    list(.fila("OPORTUNIDAD LOGÍSTICA", .directo(.del_periodo(oportunidad_logistica, periodo), "Valor")))
   }
   valores <- lapply(tablas, function(tabla) {
     filas <- c(.tablas_consolidado, oportunidad = oportunidad)[[tabla]](leer, periodo)
@@ -221,7 +220,7 @@
     sucursal <- toupper(.secciones[[id]])
     valores <- if (id == "arenales") .valores_arenales else function(periodo) {
       # Esta plantilla no tiene los indicadores de proveedores y municipios
-      .valores_trilladoras(periodo, setdiff(names(.destinos), "entradas_ind"))[, sucursal]
+      .valores_trilladoras(periodo, setdiff(names(.destinos), c("proveedores", "procedencia")))[, sucursal]
     }
     sin_fila <- .llenar_hoja(wb, "Informe de Gestion", mes, .valores_por_mes(mes, valores),
                              .valores_por_mes(anterior, valores), por_mes = TRUE)

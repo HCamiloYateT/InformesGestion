@@ -16,6 +16,18 @@ La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, qu
 Hoy muestra datos el Consolidado. El mes se elige en el encabezado; en la vista se cambia entre
 acumulado o mensual y sucursal o total.
 
+## Detalle de entradas
+
+Los valores de "Indicadores de proveedores" y de "Indicadores de procedencia" abren el detalle de su sucursal
+(`APP/misc/modules/entradas.R`). El detalle sale de `entradas_origen` y `score_mensual`.
+
+- El umbral del Pareto está solo en `.pareto()` de `DataPrep.R`; la app marca los primeros del orden según la cantidad
+  publicada en `paretos`. El total reagrupa las trilladoras: no suma sus conteos.
+- Los proveedores se cuentan por nombre y los municipios por código. Las entradas sin código cuentan como un origen.
+- Las coordenadas son las de la cabecera municipal en `ANDIVIPOLA`. Los municipios sin coordenadas válidas no se
+  dibujan, pero siguen en la tabla, y su volumen se informa debajo del mapa.
+- La intensidad del calor es proporcional a los kilos y usa como máximo el mayor municipio del universo.
+
 ## Descarga en Excel
 
 El botón del encabezado descarga la vista abierta en su plantilla de `APP/data`: `PlantillaAcumulado.xlsx` para el
@@ -44,6 +56,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `compras`, `ppto_compras` y `entradas`: kilos de pergamino, por calidad salvo el presupuesto.
 - `entradas_origen` y `paretos`: kilos por proveedor y municipio, y concentración del mes y del acumulado.
 - `score_proveedores`: score de cumplimiento ponderado del mes y del acumulado, por sucursal y total.
+- `score_mensual`: score de cada proveedor por sucursal y mes; `Estimado` marca los que no tienen score propio.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
 - `superiores` y `despachos_superiores`: combinaciones para marcar y participación en los despachos.
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.

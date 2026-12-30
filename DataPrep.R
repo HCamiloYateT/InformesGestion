@@ -273,6 +273,7 @@ entradas_origen <- ConsultaSistema("cafesys",
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
   left_join(personas, by = "PerCod", relationship = "many-to-one") %>%
   group_by(Sucursal, Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
+           Identificacion = sprintf("%.0f", PerCod),
            Proveedor = coalesce(PerRazSoc, paste("SIN NOMBRE", PerCod)), CodMun) %>%
   summarise(Kilos = sum(Kilos, na.rm = TRUE), .groups = "drop") %>%
   left_join(municipios, by = "CodMun", relationship = "many-to-one") %>%
@@ -293,13 +294,16 @@ paretos <- bind_rows(.pareto(mutate(origen_periodos, Origen = Proveedor), "PROVE
 ## Score de cumplimiento ponderado por kilos
 # Sin score se estima con el percentil 40 de la sucursal en el mes o, si no hay, con el 20 de todas.
 # En el acumulado cuenta el mayor score mensual de cada proveedor en la sucursal
-score_periodos <- entradas_origen %>%
+score_mensual <- entradas_origen %>%
   group_by(Sucursal, Fecha, Proveedor) %>%
   summarise(Kilos = sum(Kilos), Score = first(Score), .groups = "drop") %>%
+  mutate(Estimado = is.na(Score)) %>%
   group_by(Sucursal, Fecha) %>%
   mutate(Score = coalesce(Score, quantile(Score, 0.4, na.rm = TRUE, names = FALSE))) %>%
   ungroup() %>%
-  mutate(Score = coalesce(Score, quantile(Score, 0.2, na.rm = TRUE, names = FALSE))) %>%
+  mutate(Score = coalesce(Score, quantile(Score, 0.2, na.rm = TRUE, names = FALSE)))
+
+score_periodos <- score_mensual %>%
   .por_periodo() %>%
   group_by(Periodo, Sucursal, Fecha, Proveedor) %>%
   summarise(Kilos = sum(Kilos), Score = max(Score), .groups = "drop")
@@ -941,12 +945,12 @@ message(sprintf("Existencias al %s: %.0f sacos de pergamino y %.0f kg sin negoci
 ruta_datos <- "APP/data/data.RData"
 dir.create(dirname(ruta_datos), showWarnings = FALSE)
 ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
-save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, produccion,
-     despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica, metas_despachos,
-     meta_superiores, ingresos, costos_fijos, costos_variables, entradas_puntos, costos_puntos, ingresos_puntos, cortes,
-     otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales, facturacion_arenales,
-     rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm, cuentas_sin_clasificar,
-     talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
+save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, score_mensual,
+     produccion, despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica,
+     metas_despachos, meta_superiores, ingresos, costos_fijos, costos_variables, entradas_puntos, costos_puntos,
+     ingresos_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales,
+     facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
+     cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
 Sys.chmod(ruta_temporal, "0664")
 if (!file.rename(ruta_temporal, ruta_datos)) stop("No se pudo guardar ", ruta_datos, call. = FALSE)
 

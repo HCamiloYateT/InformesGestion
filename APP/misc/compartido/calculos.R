@@ -11,6 +11,9 @@
 
 .en_periodo <- function(datos, desde, hasta) datos[datos$Fecha >= desde & datos$Fecha <= hasta, ]
 
+# Texto de un control, vacío si aún no tiene valor ----
+.texto <- function(x) if (length(x)) x[[1]] else ""
+
 # Formato numérico corporativo; sin dato se muestra una raya ----
 .formatear <- function(x, formato) ifelse(is.finite(x), racafeShiny::ObtenerFormato(formato)(x), "—")
 
