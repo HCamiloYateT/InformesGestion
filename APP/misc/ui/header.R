@@ -31,6 +31,12 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
   # Va fuera de rightUi: las listas dentro del menú de la barra se abren vacías
   if (.hay_datos) shiny::tags$div(class = "ml-auto d-flex align-items-center",
     shiny::tags$label(`for` = "FT_Mes", class = "mb-0 mr-2 text-muted d-none d-md-inline", "Mes de análisis"),
-    .mes_analisis))
+    .mes_analisis,
+    # Los meses del calendario no cambian al pasar el cursor
+    shiny::tags$style(shiny::HTML(paste(
+      ".rf-calendar.air-datepicker{--adp-cell-background-color-hover:transparent;",
+      "--adp-background-color-hover:transparent;}",
+      ".air-datepicker-cell.-month-:not(.-selected-):hover{background:transparent;color:inherit;}",
+      ".air-datepicker-cell.-month-.-selected-:hover{background:var(--color-red-secondary)!important;}")))))
 # bs4Dash siempre dibuja el botón del panel derecho; se retira porque la app no lo usa
 header[[1]] <- htmltools::tagQuery(header[[1]])$find(".navbar-right")$remove()$allTags()

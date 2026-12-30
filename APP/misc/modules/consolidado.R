@@ -12,61 +12,99 @@
                     UtAntesCorte = "UTILIDAD ANTES DEL CORTE", Cortes = "RESULTADO DEL CORTE",
                     UtNeta = "UTILIDAD NETA")
 .secciones_consolidado <- c(compras = "Compras", entradas = "Entradas", produccion = "Producción",
-                            despachos = "Despachos", rechazos = "Rechazos", reclamos = "Reclamaciones",
-                            ingresos = "Ingresos (Miles de $COP)", costos_fijos = "Costos Fijos (Miles de $COP)",
-                            costos_variables = "Costos Variables (Miles de $COP)",
-                            ut_operacional = "Utilidad Operacional (Miles de $COP)",
-                            otros_ingresos = "Otros Ingresos (Miles de $COP)",
-                            otros_costos = "Otros Costos (Miles de $COP)",
-                            puntos_compra = "Costos Punto de Compra (Miles de $COP)",
-                            ut_antes_corte = "Utilidad Antes del Corte (Miles de $COP)",
-                            cortes = "Resultado del Corte (Miles de $COP)", ut_neta = "Utilidad Neta (Miles de $COP)",
-                            talento = "Indicadores de Talento Humano")
+                            despachos = "Despachos", rechazos = "Rechazos", reclamos = "Reclamos",
+                            ingresos = "Ingresos (miles de $COP)", costos_fijos = "Costos fijos (miles de $COP)",
+                            costos_variables = "Costos variables",
+                            ut_operacional = "Utilidad operacional (miles de $COP)",
+                            otros_ingresos = "Otros ingresos (miles de $COP)",
+                            otros_costos = "Otros costos (miles de $COP)",
+                            puntos_compra = "Costos de puntos de compra (miles de $COP)",
+                            ut_antes_corte = "Utilidad antes del corte (miles de $COP)",
+                            cortes = "Resultado del corte (miles de $COP)", ut_neta = "Utilidad neta (miles de $COP)",
+                            talento = "Indicadores de talento humano")
 
 # Origen de los datos de cada sección y tabla ----
-.contabilidad <- "la contabilidad del ERP (CTBCPBM1)"
-.fuentes <- list(
-  compras = c("Compras: kilos ajustados del resumen diario del ERP (RESDIA, movimiento COMPRAS).",
-              "Presupuesto: digitado en Analítica (ANPPTOCOMPRAS)."),
-  entradas = "Kilos recibidos más su ajuste, del resumen diario del ERP (RESDIA, movimiento ENTRADAS).",
-  proveedores = c("Tiquetes de entrada activos del ERP (REGTRN), por asociado o proveedor.",
-                  "Pareto: los que suman cerca del 80 % de los kilos.",
-                  "Score: Scores.xlsx, ponderado por kilos; sin score se usa un estimado de la sucursal."),
-  procedencia = c("Municipio de los tiquetes de entrada activos del ERP (REGTRN).",
-                  "Pareto: los que suman cerca del 80 % de los kilos."),
-  produccion = c("Producción de los lotes en el ERP (EXCMVI); lo nacional se lleva a sacos de 70 kg.",
-                 paste("Se suman los traslados (ANTRASLADOS) y las trillas para terceros (ANTRILLTEREXC y",
-                       "ANTRILLTERCOP), digitados en Analítica.")),
-  despachos = c("Despachos de los lotes en el ERP (EXCMVI); lo nacional se lleva a sacos de 70 kg.",
-                "Se suman las trillas para terceros (ANTRILLTEREXC y ANTRILLTERCOP), digitadas en Analítica."),
-  superiores = paste("Sacos despachados (EXCMVI) con preparación y defecto superiores (MaestroSuperiores.xlsx),",
-                     "sobre el total sin consumos ni pasillas. Meta: ANMETASUPREMOS, de Analítica."),
-  rechazos = c("Sacos digitados en Analítica (ANRECHAZOSTRL).",
-               "Sobre despachos: verde hasta el 0.5 %, ámbar hasta el 2 % y rojo desde ahí."),
-  reclamos = c("Sacos digitados en Analítica (ANRECLAMOSTRL).",
-               "Sobre despachos: verde hasta el 0.5 %, ámbar hasta el 2 % y rojo desde ahí."),
-  ingresos = "Sacos despachados por el costo estándar de su producto, sucursal y año (ANCOSTOEST, de Analítica).",
-  costos_fijos = paste0("Cuentas de costo fijo de ", .contabilidad, ", sin los puntos de compra."),
-  costos_fijos_ind = "Ejecutado sobre el presupuesto anual de Analítica (ANPYGPTCOS), repartido en doce meses iguales.",
-  costos_variables = c("Energía y movilizadores: de Analítica (ANKWENERGIA, ANVALENERGIA y ANMOVILIZADORES).",
-                       paste0("Movilización: ", .contabilidad, ", sin los puntos de compra."),
-                       "Los valores por saco usan la producción. Metas: ANMETASKW y ANMETASCOSTOS."),
-  ut_operacional = "Se calcula: ingresos menos costos fijos y costos variables.",
-  otros_ingresos = "Digitados en Analítica (ANOTROSINGRESOS).",
-  otros_costos = c("Rechazos: sacos rechazados por el costo estándar (ANCOSTOEST).",
-                   "Cisco: merma de los cortes de trilla (CORTRLL) por su costo (ANMETASCOSTOS).",
-                   "Otros: digitados en Analítica (ANOTROSCOSTOS)."),
-  puntos_compra = paste0("Centros de costo de los puntos de compra en ", .contabilidad, "."),
-  ut_antes_corte = "Se calcula: utilidad operacional más otros ingresos, menos otros costos y puntos de compra.",
-  cortes = "Cortes de trilla del ERP (CORTRLL): valor obtenido por saco por sus sacos, en el mes en que empezaron.",
-  ut_neta = "Se calcula: utilidad antes del corte más el resultado del corte.",
-  talento = paste("Digitado en Analítica: ANPERSONAL, ANNUMHOREXTRA, ANEMPHOREXTRA, ANVALHOREXTRA, ANNUMACCIDENTES y",
-                  "ANDIASACCIDENTES. La planta es el promedio de los meses y su total, el de las trilladoras."))
+## Qué guarda cada fuente que lee DataPrep.R
+.catalogo <- c(
+  RESDIA = "Resumen diario: kilos de compras y de entradas",
+  REGTRN = "Tiquetes de entrada: proveedor, municipio y calidad",
+  EXCMVI = "Movimientos de lotes: producción y despachos",
+  LOTORD = "Lotes: línea, marca, nombre comercial y defecto",
+  CTBCPBM1 = "Movimientos contables: costos fijos, movilización y puntos de compra",
+  NCUENTAS = "Cuentas contables", TipoGast = "Grupo de cada cuenta",
+  TipGrpAc = "Tipo de cada grupo (fijo o variable)", NSubgrup = "Subgrupo de cada cuenta",
+  CORTRLL = "Cortes de trilla: resultado y merma", NMARCOM = "Nombres comerciales y su preparación",
+  NPREPARA = "Preparaciones", NDEFECTO = "Defectos", NPERSONA = "Nombres de proveedores y asociados",
+  ANPPTOCOMPRAS = "Presupuesto de compras", ANDIVIPOLA = "Departamentos, municipios y coordenadas",
+  ANPYGCLPRO = "Producto del PyG de cada línea", ANTRILLTEREXC = "Trillas para terceros: excelsos",
+  ANTRILLTERCOP = "Trillas para terceros: consumos y pasillas", ANTRASLADOS = "Traslados entre trilladoras",
+  ANRECHAZOSTRL = "Rechazos de trilladoras", ANRECLAMOSTRL = "Reclamos de trilladoras",
+  ANCOSTOEST = "Costo estándar por saco, producto, sucursal y año", ANPYGPTCOS = "Presupuesto anual de costos fijos",
+  ANKWENERGIA = "Energía consumida, en kW", ANVALENERGIA = "Valor de la energía",
+  ANMOVILIZADORES = "Número de movilizadores", ANMETASKW = "Metas por saco",
+  ANMETASCOSTOS = "Metas por saco y costo del cisco", ANMETASUPREMOS = "Meta de preparaciones superiores",
+  ANOTROSINGRESOS = "Otros ingresos", ANOTROSCOSTOS = "Otros costos", ANPERSONAL = "Planta de personal",
+  ANNUMHOREXTRA = "Horas extras", ANEMPHOREXTRA = "Empleados con horas extras",
+  ANVALHOREXTRA = "Costo de las horas extras", ANNUMACCIDENTES = "Número de accidentes",
+  ANDIASACCIDENTES = "Días de ausencia por accidentes", "Scores.xlsx" = "Score de cada proveedor",
+  "MaestroSuperiores.xlsx" = "Preparación y defecto que cuentan como superiores")
 
-## Título con la ayuda de su origen
+## Fuentes de cada sección o tabla y, si hace falta, cómo se calcula
+.cuentas <- c("CTBCPBM1", "NCUENTAS", "TipoGast", "TipGrpAc", "NSubgrup")
+.trillas <- c("ANTRILLTEREXC", "ANTRILLTERCOP")
+.tasa <- "Sobre despachos: verde hasta el 0.5%, ámbar hasta el 2% y rojo desde ahí."
+.fuentes <- list(
+  compras = list(c("RESDIA", "ANPPTOCOMPRAS")),
+  entradas = list("RESDIA"),
+  proveedores = list(c("RESDIA", "REGTRN", "NPERSONA", "Scores.xlsx"),
+                     "Los kilos son los de RESDIA, repartidos entre los proveedores según sus tiquetes.",
+                     "Pareto: los que suman cerca del 80% de los kilos.",
+                     "Sin score se usa un estimado de la sucursal."),
+  procedencia = list(c("RESDIA", "REGTRN", "ANDIVIPOLA"),
+                     "Los kilos son los de RESDIA, repartidos entre los municipios según sus tiquetes.",
+                     "Pareto: los que suman cerca del 80% de los kilos."),
+  produccion = list(c("EXCMVI", "LOTORD", "ANPYGCLPRO", "ANTRASLADOS", .trillas),
+                    "El producto nacional se lleva a sacos de 70 kg."),
+  despachos = list(c("EXCMVI", "LOTORD", "ANPYGCLPRO", .trillas), "El producto nacional se lleva a sacos de 70 kg."),
+  superiores = list(c("EXCMVI", "LOTORD", "NMARCOM", "NPREPARA", "NDEFECTO", "MaestroSuperiores.xlsx",
+                      "ANMETASUPREMOS"), "Sacos superiores sobre los despachos sin consumos ni pasillas."),
+  rechazos = list("ANRECHAZOSTRL", .tasa),
+  reclamos = list("ANRECLAMOSTRL", .tasa),
+  ingresos = list(c("EXCMVI", .trillas, "ANCOSTOEST"), "Sacos despachados por el costo estándar de su producto."),
+  costos_fijos = list(.cuentas, "No incluye los puntos de compra."),
+  costos_fijos_ind = list(c(.cuentas, "ANPYGPTCOS"),
+                          "El presupuesto anual se reparte por igual en los doce meses.",
+                          "En rojo, lo que pasa del 101%."),
+  costos_variables = list(c("ANKWENERGIA", "ANVALENERGIA", "ANMOVILIZADORES", "CTBCPBM1", "ANMETASKW",
+                            "ANMETASCOSTOS"),
+                          "La movilización sale de la contabilidad, sin los puntos de compra.",
+                          "Los valores por saco usan la producción."),
+  ut_operacional = list(NULL, "Ingresos menos costos fijos y costos variables."),
+  otros_ingresos = list("ANOTROSINGRESOS"),
+  otros_costos = list(c("ANRECHAZOSTRL", "ANCOSTOEST", "CORTRLL", "ANMETASCOSTOS", "ANOTROSCOSTOS"),
+                      "Rechazos: sacos rechazados por su costo estándar.",
+                      "Cisco: merma de los cortes de trilla por su costo."),
+  puntos_compra = list(.cuentas, "Son los centros de costo de los puntos de compra."),
+  ut_antes_corte = list(NULL,
+                        "Utilidad operacional más otros ingresos, menos otros costos y costos de puntos de compra."),
+  cortes = list("CORTRLL", "Valor obtenido por saco por sus sacos, en el mes en que empezó el corte."),
+  ut_neta = list(NULL, "Utilidad antes del corte más el resultado del corte."),
+  talento = list(c("ANPERSONAL", "ANNUMHOREXTRA", "ANEMPHOREXTRA", "ANVALHOREXTRA", "ANNUMACCIDENTES",
+                   "ANDIASACCIDENTES"),
+                 "La planta es el promedio de los meses y su total, el promedio de las trilladoras."))
+
+## Título con la ayuda de su origen. Se abre con un clic y no cambia al pasar el cursor
 .con_fuente <- function(titulo, nombre) {
-  shiny::tagList(titulo, racafeForms::racafeHint(label = "Ver de dónde vienen los datos",
-    racafeForms::racafeNoticeList(.fuentes[[nombre]], variant = "footnote")))
+  tablas <- .fuentes[[nombre]][[1]]
+  origen <- lapply(tablas, function(x) shiny::tagList(shiny::tags$b(paste0(x, ":")), paste0(.catalogo[[x]], ".")))
+  ayuda <- racafeForms::racafeMethodology(title = "Origen de los datos", icon = "info",
+    racafeForms::racafeNoticeList(c(origen, .fuentes[[nombre]][-1]), variant = "footnote"))
+  dependencias <- htmltools::findDependencies(ayuda)
+  ayuda <- htmltools::tagQuery(ayuda)$
+    find("summary")$removeAttrs("title")$addAttrs(style = "background:#fff;color:#DA291C;")$resetSelected()$
+    # Dentro del encabezado de una sección, un clic en el texto no debe cerrarla
+    find(".rf-help-panel")$addAttrs(onclick = "event.preventDefault();")$allTags()
+  shiny::tagList(titulo, htmltools::attachDependencies(ayuda, dependencias, append = TRUE))
 }
 
 # Filas de las tablas ----
@@ -123,7 +161,7 @@
     presupuesto <- .valores(leer(ppto_compras), "Presupuesto")
     list(.fila("PRESUPUESTO DE COMPRAS", presupuesto),
          .fila("COMPRAS REALIZADAS", comprado),
-         .fila("CUMPLIMIENTO %", comprado / presupuesto, "porcentaje", .color_meta(comprado / presupuesto, 1)))
+         .fila("% DE CUMPLIMIENTO", comprado / presupuesto, "porcentaje", .color_meta(comprado / presupuesto, 1)))
   },
   entradas = function(leer, periodo) list(.fila("TOTAL", .valores(leer(entradas), "Kilos"))),
   proveedores = function(leer, periodo) {
@@ -156,7 +194,7 @@
   costos_fijos = function(leer, periodo) .filas_detalle(leer(costos_fijos), "Grupo", .rubros_fijos, "miles"),
   costos_fijos_ind = function(leer, periodo) {
     valor <- .valores(leer(costos_fijos)) / .valores(leer(costos_fijos), "Presupuesto")
-    list(.fila("% DE CUMPLIMIENTO", valor, "porcentaje", .color_meta(valor, 1, menor = TRUE)))
+    list(.fila("% DE CUMPLIMIENTO", valor, "porcentaje", .color_meta(valor, .limite_ejecucion, menor = TRUE)))
   },
   costos_variables = function(leer, periodo) {
     datos <- leer(costos_variables)
@@ -166,10 +204,10 @@
     kw_saco <- variable("ENERGÍA KW") / producido
     movilizacion_saco <- variable("MOVILIZACIONES") / producido
     list(.fila("ENERGÍA (KW)", variable("ENERGÍA KW")),
-         .fila("COSTO DE ENERGÍA (MILES $COP)", variable("ENERGÍA ELÉCTRICA"), "miles0"),
+         .fila("COSTO DE ENERGÍA (MILES DE $COP)", variable("ENERGÍA ELÉCTRICA"), "miles0"),
          .fila("KW POR SACO", kw_saco, "numero", .color_meta(kw_saco, meta("KW POR SACO"), menor = TRUE)),
          .fila("NÚMERO DE MOVILIZADORES", variable("MOVILIZADORES", promedio = TRUE)),
-         .fila("COSTO DE MOVILIZACIÓN (MILES $COP)", variable("MOVILIZACIONES"), "miles0"),
+         .fila("COSTO DE MOVILIZACIÓN (MILES DE $COP)", variable("MOVILIZACIONES"), "miles0"),
          .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", movilizacion_saco, "dinero",
                .color_meta(movilizacion_saco, meta("COSTO DE MOVILIZACIÓN POR SACO"), menor = TRUE)))
   },
@@ -266,13 +304,12 @@
       shiny::div(class = "mt-3", shiny::uiOutput(ns("procedencia-tabla")))),
     seccion("produccion", tabla("produccion")),
     seccion("despachos", tabla("despachos"),
-      tabla("superiores", .con_fuente("Preparaciones Superiores", "superiores"),
-        footer = "Indicador calculado a partir de las preparaciones y defectos de cada lote despachado")),
+      shiny::div(class = "mt-3", shiny::uiOutput(ns("superiores-tabla")))),
     seccion("rechazos", tabla("rechazos"), tabla("rechazos_ind")),
     seccion("reclamos", tabla("reclamos"), tabla("reclamos_ind")),
     seccion("ingresos", tabla("ingresos")),
     seccion("costos_fijos", shiny::uiOutput(ns("costos_fijos-tabla")),
-      tabla("costos_fijos_ind", .con_fuente("Ejecución de Presupuesto", "costos_fijos_ind"))),
+      tabla("costos_fijos_ind", .con_fuente("Ejecución del presupuesto", "costos_fijos_ind"))),
     seccion("costos_variables", tabla("costos_variables")),
     seccion("ut_operacional", tabla("ut_operacional")),
     seccion("otros_ingresos", tabla("otros_ingresos")),
@@ -324,20 +361,24 @@
            },
            modal_contenido_fn = function(sel) ui(session$ns(id_detalle)), ...)
     }
-    titulo_entradas <- function(texto) {
-      function(sel) paste0(texto, " \u2013 ", .nombre_universo(sel$col), ". ", periodo()$titulo)
+    titulo <- function(nombre, con_rubro = FALSE) {
+      function(sel) {
+        rubro <- if (con_rubro) if (sel$id == "TOTAL") "Todos los rubros" else sel$id
+        .titulo_detalle(nombre, periodo(), rubro, .nombre_universo(sel$col))
+      }
     }
+    nota <- function(nombre) paste("Seleccione un valor para ver el detalle de", nombre)
     detalles <- list(
-      proveedores = abrir("proveedores", "Seleccione un valor para consultar el detalle de proveedores de la columna.",
-        titulo_entradas("Detalle de proveedores"), .proveedores_ui, .proveedores_server,
-        titulo = .con_fuente("Indicadores de proveedores", "proveedores")),
-      procedencia = abrir("procedencia", "Seleccione un valor para consultar el detalle de procedencia de la columna.",
-        titulo_entradas("Detalle de procedencia"), .procedencia_ui, .procedencia_server,
-        titulo = .con_fuente("Indicadores de procedencia", "procedencia")),
-      costos_fijos = abrir("costos_fijos", "Seleccione un valor para ver el detalle del rubro.",
-        function(sel) "Detalle de costos fijos", .costos_fijos_ui, .costos_fijos_server),
-      ut_neta = abrir("ut_neta", "Seleccione un valor para ver cómo se forma la utilidad neta.",
-        function(sel) "Detalle de utilidad neta", .utilidad_neta_ui, .utilidad_neta_server))
+      proveedores = abrir("proveedores", nota("proveedores de la columna."), titulo("proveedores"),
+        .proveedores_ui, .proveedores_server, titulo = .con_fuente("Indicadores de proveedores", "proveedores")),
+      procedencia = abrir("procedencia", nota("procedencia de la columna."), titulo("procedencia"),
+        .procedencia_ui, .procedencia_server, titulo = .con_fuente("Indicadores de procedencia", "procedencia")),
+      superiores = abrir("superiores", nota("preparaciones de la columna."), titulo("preparaciones superiores"),
+        .superiores_ui, .superiores_server, titulo = .con_fuente("Preparaciones superiores", "superiores")),
+      costos_fijos = abrir("costos_fijos", nota("costos del rubro y la columna."),
+        titulo("costos fijos (miles de $COP)", con_rubro = TRUE), .costos_fijos_ui, .costos_fijos_server),
+      ut_neta = abrir("ut_neta", nota("utilidad de la columna."), titulo("utilidad neta (miles de $COP)"),
+        .utilidad_neta_ui, .utilidad_neta_server))
 
     lapply(names(.tablas_consolidado), function(nombre) {
       filas <- shiny::reactive({

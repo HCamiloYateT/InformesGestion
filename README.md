@@ -16,29 +16,25 @@ La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, qu
 Hoy muestra datos el Consolidado. El mes se elige en el encabezado; en la vista se cambia entre
 acumulado o mensual y sucursal o total.
 
-## Detalle de entradas
+## Detalles del Consolidado
 
-Los valores de "Indicadores de proveedores" y de "Indicadores de procedencia" abren el detalle de su sucursal
-(`APP/misc/modules/entradas.R`). El detalle sale de `entradas_origen` y `score_mensual`.
+Los valores de proveedores, procedencia, preparaciones superiores, costos fijos y utilidad neta abren el detalle de su
+columna, en el periodo de la vista. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
+descarga a la derecha y contenido. Los archivos quedan en pesos.
 
-- Los kilos salen de los tiquetes activos de `REGTRN` (neto sin impurezas más el ajuste) para que coincidan con el
-  resumen diario de `RESDIA`. `DataPrep.R` muestra la diferencia de cada sucursal; la ayuda del detalle también la avisa.
-- El umbral del Pareto está en `.pareto()` de `DataPrep.R` y en `.umbral_pareto`, porque el filtro de calidad lo recalcula.
-  El total reagrupa las trilladoras: no suma sus conteos.
-- `Pergamino` separa el pergamino seco (tipo 1, calidad 1) de los demás. El mapa base es de Esri.
-- La ayuda de cada sección del Consolidado cita su fuente en `.fuentes`; si cambia en `DataPrep.R`, se cambia igual ahí.
-- Los proveedores se cuentan por nombre y los municipios por código. Las entradas sin código cuentan como un origen.
-- Las coordenadas son las de la cabecera municipal en `ANDIVIPOLA`. Los municipios sin coordenadas válidas no se
-  dibujan, pero siguen en la tabla, y su volumen se informa debajo del mapa.
-- La intensidad del calor es proporcional a los kilos y usa como máximo el mayor municipio del universo.
-
-## Detalle de costos fijos y de utilidad neta
-
-- `costos_fijos.R`: ejecución del presupuesto, año anterior, composición y cumplimiento por subgrupo. Abre siempre en el
-  acumulado. La proyección repite el mes de análisis en los que faltan del año. Pasa a rojo desde el 101%.
-- `utilidad_neta.R`: cascada, estado de resultados y comparación entre trilladoras. Todo sale de `.resultado_pyg()`, que
-  toma los valores de `utilidad` y resta los costos una sola vez.
+- **Kilos por origen:** siempre son los de `RESDIA`, que no guarda proveedor ni municipio. `DataPrep.R` los reparte por
+  sucursal, mes y calidad según los tiquetes activos de `REGTRN`; lo que no tenga tiquete queda como `SIN TIQUETE`.
+- **Pareto:** el umbral está en `.pareto()` de `DataPrep.R` y en `.umbral_pareto`, porque los filtros lo recalculan.
+- **Procedencia:** `Pergamino` separa el pergamino seco (tipo 1, calidad 1) de los demás. Las coordenadas de los
+  municipios son las de `ANDIVIPOLA`; las de las trilladoras, `.ubicacion_trilladoras` en `parametros.R`. Los rótulos que
+  taparían a otro aparecen al acercar el mapa.
+- **Preparaciones superiores:** lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
+- **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo desde el 101%.
+- **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
+
+La ayuda de cada sección cita sus tablas: la descripción está en `.catalogo` y las de cada sección, en `.fuentes`
+(`consolidado.R`). Si cambia una fuente en `DataPrep.R`, se cambia también ahí.
 
 ## Descarga en Excel
 
@@ -70,7 +66,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `score_proveedores`: score de cumplimiento ponderado del mes y del acumulado, por sucursal y total.
 - `score_mensual`: score de cada proveedor por sucursal y mes; `Estimado` marca los que no tienen score propio.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
-- `superiores` y `despachos_superiores`: combinaciones para marcar y participación en los despachos.
+- `superiores` y `despachos_superiores`: combinaciones para marcar y sacos despachados por preparación y defecto.
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `entradas_puntos`, `costos_puntos` e `ingresos_puntos`: de los puntos de compra.
