@@ -124,10 +124,16 @@
 }
 
 # Tablas ----
-## Las filas pasan a un data frame de textos que conserva colores, grupos y filas resaltadas como atributos
-.datos_tabla <- function(filas) {
+## Las filas pasan a un data frame de textos que conserva colores, grupos y filas resaltadas como atributos.
+## Con solo_total = TRUE queda únicamente la columna TOTAL
+.datos_tabla <- function(filas, solo_total = FALSE) {
   datos <- as.data.frame(do.call(rbind, lapply(filas, `[[`, "texto")), check.names = FALSE)
-  structure(datos, colores = do.call(rbind, lapply(filas, `[[`, "color")),
+  colores <- do.call(rbind, lapply(filas, `[[`, "color"))
+  if (solo_total) {
+    datos <- datos[c("Concepto", "TOTAL")]
+    colores <- colores[, ncol(colores), drop = FALSE]
+  }
+  structure(datos, colores = colores,
             grupos = vapply(filas, `[[`, "", "grupo"), resaltadas = vapply(filas, `[[`, NA, "resaltar"))
 }
 
@@ -135,10 +141,12 @@
   colores <- attr(datos, "colores")
   grupos <- attr(datos, "grupos")
   resaltadas <- which(attr(datos, "resaltadas"))
-  tabla <- racafeShiny::racafeTableVancouver(datos, total_rows = FALSE, row_padding = 3, min_width = 980,
+  solo_total <- ncol(datos) == 2
+  tabla <- racafeShiny::racafeTableVancouver(datos, total_rows = FALSE, row_padding = 3,
+    width = if (solo_total) "560px" else "100%", min_width = if (!solo_total) 980,
     align = c("left", rep("right", ncol(datos) - 1)), labels = c(Concepto = " "))
   # Anchos fijos para que cada trilladora quede en la misma posición en todas las tablas
-  tabla <- gt::cols_width(tabla, Concepto ~ gt::pct(28), gt::everything() ~ gt::pct(9))
+  if (!solo_total) tabla <- gt::cols_width(tabla, Concepto ~ gt::pct(28), gt::everything() ~ gt::pct(9))
   if (length(resaltadas)) {
     tabla <- gt::tab_style(tabla, gt::cell_text(weight = "bold"), gt::cells_body(rows = resaltadas))
   }
@@ -152,7 +160,7 @@
   if (any(nzchar(grupos))) for (grupo in rev(unique(grupos))) {
     tabla <- gt::tab_row_group(tabla, label = grupo, rows = which(grupos == grupo), id = grupo)
   }
-  gt::tab_options(tabla, row_group.font.weight = "bold", row_group.background.color = "#F5F6F7")
+  gt::tab_options(tabla, table.align = "left", row_group.font.weight = "bold", row_group.background.color = "#F5F6F7")
 }
 
 ## Detalle de un rubro de costos fijos: ejecución, año anterior y cumplimiento del presupuesto
@@ -193,11 +201,23 @@
 }
 
 # UI ----
+.secciones_consolidado <- c("sec_resultado", "sec_operacion", "sec_fijos", "sec_ingresos", "sec_talento")
+
 .consolidado_ui <- function(id) {
   ns <- shiny::NS(id)
   seccion <- function(nombre, titulo, ...) racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...)
+  opciones <- function(nombre, choices) {
+    botones <- racafeShiny::BotonesRadiales(ns(nombre), choices = choices, color_activo = "#DA291C", size = "sm")
+    # Sin el margen inferior del campo quedan alineados con el botón de plegar
+    htmltools::tagQuery(botones)$find(".form-group")$addClass("mb-0")$allTags()
+  }
   shiny::tags$main(class = "template-main",
-    shiny::h1(shiny::textOutput(ns("titulo"), inline = TRUE)),
+    shiny::tagAppendAttributes(class = "mb-3", racafeForms::racafeActionBar(
+      left = shiny::h1(shiny::textOutput(ns("titulo"), inline = TRUE)),
+      right = shiny::tagList(
+        opciones("periodo", c("Acumulado", "Mensual")),
+        opciones("detalle", c("Sucursal", "Total")),
+        racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns)))),
     shiny::uiOutput(ns("indicadores")),
     seccion("sec_resultado", "Resultado (miles de $COP)", shiny::uiOutput(ns("resultado-tabla"))),
     seccion("sec_operacion", "Operación", shiny::uiOutput(ns("operacion"))),
@@ -207,9 +227,17 @@
 }
 
 # Server ----
-.consolidado_server <- function(id, periodo) {
+.consolidado_server <- function(id, mes) {
   shiny::moduleServer(id, function(input, output, session) {
     elegida <- shiny::reactiveVal(NULL)
+    periodo <- shiny::reactive(.definir_periodo(mes(), shiny::req(input$periodo) == "Acumulado"))
+    tabla <- function(filas) .datos_tabla(filas, solo_total = shiny::req(input$detalle) == "Total")
+
+    ## Si hay alguna sección abierta las cierra todas; si no, las abre
+    shiny::observeEvent(input$plegar, {
+      abrir <- !any(vapply(.secciones_consolidado, function(x) isTRUE(input[[x]]), NA))
+      for (seccion in .secciones_consolidado) racafeShiny::racafeUpdateCollapsible(session, seccion, abrir)
+    })
 
     output$titulo <- shiny::renderText(paste("Consolidado:", periodo()$titulo))
 
@@ -231,14 +259,14 @@
     })
 
     ## Tablas de solo lectura
-    output$operacion <- racafeShiny::racafeRenderUI(.tabla_trilladoras(.datos_tabla(.filas_operacion(periodo()))))
+    output$operacion <- racafeShiny::racafeRenderUI(.tabla_trilladoras(tabla(.filas_operacion(periodo()))))
     output$ingresos_costos <- racafeShiny::racafeRenderUI(
-      .tabla_trilladoras(.datos_tabla(.filas_ingresos_costos(periodo()))))
-    output$talento <- racafeShiny::racafeRenderUI(.tabla_trilladoras(.datos_tabla(.filas_talento(periodo()))))
+      .tabla_trilladoras(tabla(.filas_ingresos_costos(periodo()))))
+    output$talento <- racafeShiny::racafeRenderUI(.tabla_trilladoras(tabla(.filas_talento(periodo()))))
 
     ## Resultado: cada valor abre la cascada de su trilladora
     racafeModulos::TablaVancouverCeldas("resultado", id_col = "Concepto", datos_fn = .tabla_trilladoras,
-      data = shiny::reactive(.datos_tabla(.filas_pyg(.en_periodo(utilidad, periodo()$desde, periodo()$hasta)))),
+      data = shiny::reactive(tabla(.filas_pyg(.en_periodo(utilidad, periodo()$desde, periodo()$hasta)))),
       footer = "Seleccione un valor para ver cómo se forma la utilidad neta de esa trilladora.",
       modal_titulo_fn = function(sel) paste0("Utilidad neta: ", sel$col, ", ", periodo()$titulo),
       modal_pre_fn = function(sel) elegida(sel$col),
@@ -256,7 +284,7 @@
 
     ## Costos fijos: cada valor abre el detalle del rubro
     racafeModulos::TablaVancouverCeldas("fijos", id_col = "Concepto", datos_fn = .tabla_trilladoras,
-      data = shiny::reactive(.datos_tabla(.filas_costos_fijos(periodo()))),
+      data = shiny::reactive(tabla(.filas_costos_fijos(periodo()))),
       footer = "Seleccione un valor para ver el detalle del rubro.",
       seleccion_permitida = function(sel) !startsWith(sel$id, "%"),
       modal_titulo_fn = function(sel) paste0("Costos fijos: ", sel$id, ", ", sel$col),

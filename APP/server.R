@@ -14,11 +14,8 @@ function(input, output, session) {
 
   # Filtros comunes y vistas ----
   if (.hay_datos) {
-    periodo <- shiny::reactive({
-      shiny::req(input$FT_Mes, input$FT_Periodo)
-      .definir_periodo(racafeCore::PrimerDia(input$FT_Mes), input$FT_Periodo == "Acumulado")
-    })
-    if ("consolidado" %in% names(secciones)) .consolidado_server("consolidado", periodo)
+    mes <- shiny::reactive(racafeCore::PrimerDia(shiny::req(input$FT_Mes)))
+    if ("consolidado" %in% names(secciones)) .consolidado_server("consolidado", mes)
   }
 
   # Actualizar: su lógica está por definir ----
