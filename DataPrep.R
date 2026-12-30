@@ -258,6 +258,44 @@ score_proveedores <- score_periodos %>%
   group_by(Periodo, Sucursal, Fecha) %>%
   summarise(Score = weighted.mean(Score, Kilos), .groups = "drop")
 
+## Entradas de los puntos de compra
+# La Plata es el almacén 1 para el café Monserrate de Bachué. En Popayán son las entradas desde el Huila
+entradas_puntos <- ConsultaSistema("cafesys",
+                                   sprintf("SELECT RAlmCod, TipCaf, CalCod,
+                                                   YEAR(RAlmTiqFch) AS Anho, MONTH(RAlmTiqFch) AS Mes,
+                                                   SUM(RAlmKlsBru - RAlmKlsEmp) AS Kilos
+                                            FROM REGALM
+                                            WHERE CiaCod = 10 AND
+                                                  RAlmTiqFch >= '%s' AND
+                                                  RAlmTiqFch < '%s'
+                                            GROUP BY RAlmCod, TipCaf, CalCod, YEAR(RAlmTiqFch), MONTH(RAlmTiqFch)",
+                                           format(fecha_ini, "%Y%m%d"),
+                                           format(fecha_ej + months(1), "%Y%m%d")
+                                           )
+                                   ) %>%
+  left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
+  mutate(Fecha = make_date(Anho, Mes),
+         PuntoCompra = case_when(RAlmCod == 1 & grepl("MONSERRATE", Producto) ~ "LA PLATA",
+                                 RAlmCod == 2 ~ "BOLIVAR",
+                                 RAlmCod == 3 ~ "MANZANAREZ",
+                                 RAlmCod == 4 ~ "UNION-NARIÑO"),
+         Sucursal = case_when(PuntoCompra == "LA PLATA" ~ "BACHUÉ",
+                              PuntoCompra == "BOLIVAR" ~ "MEDELLÍN",
+                              PuntoCompra == "MANZANAREZ" ~ "PEREIRA",
+                              PuntoCompra == "UNION-NARIÑO" ~ "POPAYÁN")) %>%
+  filter(!is.na(PuntoCompra)) %>%
+  bind_rows(entradas_origen %>%
+              filter(Sucursal == "POPAYÁN", between(CodMun, 41000, 41999)) %>%
+              mutate(PuntoCompra = "LA PLATA"),
+            entradas_origen %>%
+              filter(Sucursal == "HUILA", CodMun == 41306) %>%
+              mutate(PuntoCompra = "GIGANTE"),
+            res_diario %>%
+              filter(TMoDes == "ENTRADAS", Sucursal == "PEREIRA", CalCod == 125) %>%
+              mutate(PuntoCompra = "MANZANAREZ", Kilos = KilosEntrada)) %>%
+  group_by(Sucursal, Fecha, PuntoCompra) %>%
+  summarise(Kilos = sum(Kilos, na.rm = TRUE), .groups = "drop")
+
 ## Traslados recibidos en Arenales
 tras_arenales <- ConsultaSistema("syscafe",
                                  sprintf("SELECT KPnaProfCo, YEAR(KPnaFch) AS Anho, MONTH(KPnaFch) AS Mes,
@@ -527,5 +565,138 @@ message(sprintf("Millones: %.1f ingresos, %.1f fijos (presupuesto %.1f), %.1f en
                 sum(costos_variables$Valor[costos_variables$Item == "ENERGÍA ELÉCTRICA"]) / 1e6,
                 sum(costos_variables$Valor[costos_variables$Item == "MOVILIZACIONES"]) / 1e6))
 rm(trillas_terceros, sin_costo, ppto_fijos, energia)
+
+# Puntos de compra ----
+## Costos de cada punto por grupo y subgrupo
+costos_puntos <- cont_trilladoras %>%
+  inner_join(puntos_compra, by = "CtbCecCos", relationship = "many-to-one") %>%
+  filter(!is.na(Tipo), !grepl("TRASLADO", CtaNom), !Grupo %in% c("VIGILANCIA", "PREDIAL Y ALUMBRADO"),
+         !CtaNom %in% c("SERVICIO DE ESCOLTA", "FLETES PERGAMINO", "FLETES CAFE PERGAMINO")) %>%
+  group_by(Sucursal, Fecha, PuntoCompra, Grupo, Subgrupo) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+## Ingresos de cada punto: sus sacos de 70 kg con la mezcla de producción y el costo estándar de la trilladora
+mezcla <- produccion %>%
+  group_by(Sucursal, Fecha) %>%
+  mutate(Parte = Valor / sum(Valor), Anho = year(Fecha)) %>%
+  ungroup() %>%
+  inner_join(costo_estandar, by = c("Anho", "Sucursal", "Item" = "Producto"), relationship = "many-to-one") %>%
+  filter(is.finite(Parte)) %>%
+  group_by(Sucursal, Fecha) %>%
+  summarise(ConCosto = sum(Parte), CostoSaco = sum(Parte * CostoEstandar, na.rm = TRUE), .groups = "drop")
+
+ingresos_puntos <- entradas_puntos %>%
+  left_join(mezcla, by = c("Sucursal", "Fecha"), relationship = "many-to-one") %>%
+  transmute(Sucursal, Fecha, PuntoCompra, Kilos,
+            Sacos = Kilos / 70 * coalesce(ConCosto, 0), Ingresos = Kilos / 70 * coalesce(CostoSaco, 0))
+
+# Cortes y utilidad ----
+## Valor fijado a mano en la app anterior para los cortes de Medellín, por validar
+ajustes_cortes <- tribble(~Sucursal,  ~Fecha,                ~Ajuste,
+                          "MEDELLÍN", as.Date("2025-01-01"), 71075.85,
+                          "MEDELLÍN", as.Date("2025-02-01"), 110711.93)
+
+## Cortes de trilla con sus kilos, la merma y el valor obtenido por saco
+cortes_erp <- ConsultaSistema("syscafe",
+                              sprintf("SELECT SucCod, CorNum, CalCod, CorBrrdo, CorFch,
+                                              SUM(CVlrObt) AS ValorSaco, SUM(CTotKlsO) AS Kilos,
+                                              MAX(CASE WHEN CorReg = 1 THEN CorPrmUso ELSE 0 END) AS KilosSaco,
+                                              SUM(CASE WHEN CorRegNom = 'MERMA' THEN CTotKlsO ELSE 0 END) AS Merma
+                                       FROM CORTRLL
+                                       WHERE CiaCod = 10 AND
+                                             CorEst <> 3 AND
+                                             CorProvis = 0 AND
+                                             CorAjs = 0 AND
+                                             SucCod <> 32 AND
+                                             SucCod IN (%s) AND
+                                             CorFch >= '%s' AND
+                                             CorFch < '%s'
+                                       GROUP BY SucCod, CorNum, CalCod, CorBrrdo, CorFch",
+                                      paste(sucs$SucCod, collapse = ", "),
+                                      format(fecha_ini, "%Y%m%d"),
+                                      format(fecha_ej + months(1), "%Y%m%d")
+                                      )
+                              ) %>%
+  left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
+  mutate(CorFch = as.Date(CorFch))
+
+if (!nrow(cortes_erp)) stop("CORTRLL sin cortes en el periodo", call. = FALSE)
+
+sin_kilos <- cortes_erp %>% filter(coalesce(KilosSaco, 0) <= 0, ValorSaco != 0)
+if (nrow(sin_kilos)) warning("Cortes sin kilos por saco, no suman: ", toString(unique(sin_kilos$CorNum)), call. = FALSE)
+
+## Resultado de los cortes, en el mes en que empezó cada uno
+cortes <- cortes_erp %>%
+  filter(KilosSaco > 0) %>%
+  group_by(SucCod, CorNum, CalCod, CorBrrdo) %>%
+  mutate(Fecha = PrimerDia(min(CorFch)), Sacos = round(Kilos / KilosSaco, 2)) %>%
+  group_by(Sucursal, Fecha) %>%
+  summarise(Calculado = sum(round(ValorSaco * Sacos, 2), na.rm = TRUE), Sacos = sum(Sacos), .groups = "drop") %>%
+  full_join(ajustes_cortes, by = c("Sucursal", "Fecha"), relationship = "one-to-one") %>%
+  mutate(Valor = coalesce(Ajuste, Calculado))
+
+## Otros ingresos, digitados en miles
+otros_ingresos <- .leer_analitica("ANOTROSINGRESOS") %>%
+  distinct() %>%
+  filter(Sucursal != "ARENALES") %>%
+  group_by(Sucursal, Fecha) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE) * 1000, .groups = "drop")
+
+## Otros costos: rechazos al costo estándar, merma al costo del cisco y los digitados en miles
+costo_cisco <- CargarDatos("ANMETASCOSTOS") %>%
+  filter(Item == "COSTO CISCO") %>%
+  transmute(Anho = as.numeric(Fecha), Sucursal = LimpiarNombres(Sucursal), CostoCisco = Valor)
+
+otros_costos <- bind_rows("COSTOS DE RECHAZOS" = rechazos %>%
+                            filter(Valor != 0) %>%
+                            mutate(Anho = year(Fecha)) %>%
+                            left_join(costo_estandar, by = c("Anho", "Sucursal", "Item" = "Producto"),
+                                      relationship = "many-to-one") %>%
+                            transmute(Sucursal, Fecha, Valor = Valor * CostoEstandar),
+                          "COSTO DE CISCO" = cortes_erp %>%
+                            filter(Merma != 0) %>%
+                            mutate(Fecha = PrimerDia(CorFch), Anho = year(Fecha)) %>%
+                            left_join(costo_cisco, by = c("Anho", "Sucursal"), relationship = "many-to-one") %>%
+                            transmute(Sucursal, Fecha, Valor = Merma * CostoCisco),
+                          "OTROS COSTOS" = .leer_analitica("ANOTROSCOSTOS") %>%
+                            filter(Sucursal != "ARENALES") %>%
+                            transmute(Sucursal, Fecha, Valor = coalesce(Valor, 0) * 1000), .id = "Item")
+
+sin_costo <- otros_costos %>% filter(is.na(Valor)) %>% distinct(Item, Anho = year(Fecha), Sucursal)
+if (nrow(sin_costo)) warning("Otros costos sin costo unitario, no suman: ",
+                             paste(sin_costo$Item, sin_costo$Anho, sin_costo$Sucursal, collapse = "; "), call. = FALSE)
+
+otros_costos <- otros_costos %>%
+  group_by(Sucursal, Fecha, Item) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+## Utilidad operacional, antes del corte y neta
+utilidad <- bind_rows(Ingresos = ingresos,
+                      CostosFijos = costos_fijos,
+                      CostosVariables = filter(costos_variables, Item %in% c("ENERGÍA ELÉCTRICA", "MOVILIZACIONES")),
+                      OtrosIngresos = otros_ingresos,
+                      OtrosCostos = otros_costos,
+                      PuntosCompra = costos_puntos,
+                      Cortes = cortes, .id = "Concepto") %>%
+  mutate(Concepto = factor(Concepto, c("Ingresos", "CostosFijos", "CostosVariables", "OtrosIngresos", "OtrosCostos",
+                                       "PuntosCompra", "Cortes"))) %>%
+  group_by(Sucursal, Fecha, Concepto) %>%
+  summarise(Valor = sum(Valor), .groups = "drop") %>%
+  pivot_wider(names_from = Concepto, values_from = Valor, values_fill = 0, names_expand = TRUE) %>%
+  mutate(UtOperacional = Ingresos - CostosFijos - CostosVariables,
+         UtAntesCorte = UtOperacional + OtrosIngresos - OtrosCostos - PuntosCompra,
+         UtNeta = UtAntesCorte + Cortes)
+
+message("Utilidad en millones:\n",
+        paste(capture.output(utilidad %>%
+                               group_by(Anho = year(Fecha)) %>%
+                               summarise(across(Ingresos:UtNeta, ~ round(sum(.x) / 1e6, 2))) %>%
+                               as.data.frame() %>%
+                               print(row.names = FALSE, width = 200)), collapse = "\n"))
+message("Cortes con ajuste manual: ",
+        with(filter(cortes, !is.na(Ajuste)),
+             paste0(Sucursal, " ", format(Fecha, "%Y-%m"), " calculado ", round(Calculado), " y ajustado ",
+                    round(Ajuste), collapse = "; ")))
+rm(mezcla, cortes_erp, sin_kilos, sin_costo, costo_cisco)
 
 tictoc::toc()
