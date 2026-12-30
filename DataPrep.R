@@ -849,4 +849,91 @@ message(sprintf("Arenales: %.0f sacos facturados, TRM en %d meses e inventario e
 message("Utilidad de Arenales en millones:\n", .resumen_anual(utilidad_arenales))
 rm(sin_rubro)
 
+# Talento humano ----
+## Personal, horas extras y accidentes, digitados en Analítica
+talento_humano <- bind_rows("PLANTA DE PERSONAL TOTAL" = .leer_analitica("ANPERSONAL"),
+                            "HORAS EXTRAS" = .leer_analitica("ANNUMHOREXTRA"),
+                            "HORAS EXTRAS - CANTIDAD EMPLEADOS" = .leer_analitica("ANEMPHOREXTRA"),
+                            "COSTO $ HORAS EXTRAS" = .leer_analitica("ANVALHOREXTRA"),
+                            "NÚMERO DE ACCIDENTES" = .leer_analitica("ANNUMACCIDENTES"),
+                            "CANTIDAD EN DÍAS DE AUSENCIA - ACCIDENTES" = .leer_analitica("ANDIASACCIDENTES"),
+                            .id = "Item") %>%
+  group_by(Sucursal, Fecha, Item) %>%
+  summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
+
+message("Talento humano, total por año:\n",
+        paste(capture.output(talento_humano %>%
+                               group_by(Item, Anho = year(Fecha)) %>%
+                               summarise(Valor = sum(Valor), .groups = "drop") %>%
+                               pivot_wider(names_from = Anho, values_from = Valor) %>%
+                               as.data.frame() %>%
+                               print(row.names = FALSE, width = 200)), collapse = "\n"))
+
+# Metas de energía y movilización ----
+## Última meta por saco de cada sucursal y del total
+metas_sacos <- bind_rows(CargarDatos("ANMETASKW"), CargarDatos("ANMETASCOSTOS")) %>%
+  filter(Item %in% c("KW POR SACO", "COSTO DE MOVILIZACIÓN POR SACO")) %>%
+  group_by(Item) %>%
+  filter(as.numeric(Fecha) == max(as.numeric(Fecha))) %>%
+  ungroup() %>%
+  transmute(Anho = as.numeric(Fecha), Sucursal = LimpiarNombres(Sucursal), Item, Meta = Valor)
+
+if (n_distinct(metas_sacos$Item) != 2) stop("ANMETASKW o ANMETASCOSTOS sin metas por saco", call. = FALSE)
+if (anyDuplicated(metas_sacos[c("Sucursal", "Item")])) stop("Las metas por saco están repetidas", call. = FALSE)
+
+# Existencias y ofertas ----
+## Pergamino en sacos de 70 kg y café sin negociar (DspFac 4), en el último día procesado
+existencias <- ConsultaSistema("syscafe",
+                               sprintf("SELECT SucCod, MAX(DspFchPro) AS Dia,
+                                               SUM(CASE WHEN DspFac <> 4 AND DspTipCaf = 1 AND DspCalCod = 1
+                                                        THEN DspEntKls ELSE 0 END) AS KilosSeco,
+                                               SUM(CASE WHEN DspFac <> 4 AND NOT (DspTipCaf = 1 AND DspCalCod = 1)
+                                                        THEN DspEntKls ELSE 0 END) AS KilosEspecial,
+                                               SUM(CASE WHEN DspFac = 4 THEN DspCsnAK ELSE 0 END) AS CsnConAnticipo,
+                                               SUM(CASE WHEN DspFac = 4 THEN DspCsnKls ELSE 0 END) AS CsnTotal,
+                                               SUM(CASE WHEN DspFac = 4 THEN DspCsnAV ELSE 0 END) AS CsnSaldoAnticipos
+                                        FROM DSPMAT
+                                        WHERE CiaCod = 10 AND
+                                              SucCod IN (%s) AND
+                                              DspFchPro >= (SELECT CAST(MAX(DspFchPro) AS DATE)
+                                                            FROM DSPMAT
+                                                            WHERE CiaCod = 10)
+                                        GROUP BY SucCod",
+                                       paste(sucs$SucCod, collapse = ", ")
+                                       )
+                               ) %>%
+  left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
+  transmute(Sucursal, Fecha = as.Date(Dia), PergaminoSeco = KilosSeco / 70, PergaminoEspecial = KilosEspecial / 70,
+            CsnConAnticipo, CsnSinAnticipo = CsnTotal - CsnConAnticipo, CsnTotal, CsnSaldoAnticipos)
+
+## Ofertas pendientes en kilos, en el último día procesado
+ofertas <- ConsultaSistema("syscafe",
+                           sprintf("SELECT SucCod, MAX(OPenFchPro) AS Dia,
+                                           SUM(OPenOSldK + OPenOSldA) AS Kilos,
+                                           SUM(CASE WHEN DATEDIFF(DAY, OPenAFch, OPenFchPro) > 30
+                                                    THEN OPenOSldK + OPenOSldA ELSE 0 END) AS KilosMas30Dias,
+                                           SUM(OPenAAntV) AS SaldoAnticipos
+                                    FROM OFEPEN
+                                    WHERE CiaCod = 10 AND
+                                          SucCod IN (%s) AND
+                                          OPenFchPro >= (SELECT CAST(MAX(OPenFchPro) AS DATE)
+                                                         FROM OFEPEN
+                                                         WHERE CiaCod = 10)
+                                    GROUP BY SucCod",
+                                   paste(sucs$SucCod, collapse = ", ")
+                                   )
+                           ) %>%
+  left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
+  transmute(Sucursal, Fecha = as.Date(Dia), Kilos, KilosMas30Dias, SaldoAnticipos)
+
+if (!nrow(existencias) || !nrow(ofertas)) stop("DSPMAT u OFEPEN sin datos", call. = FALSE)
+
+if (min(max(existencias$Fecha), max(ofertas$Fecha)) < Sys.Date() - 3) {
+  warning("Existencias u ofertas con más de tres días de atraso", call. = FALSE)
+}
+
+message(sprintf("Existencias al %s: %.0f sacos de pergamino y %.0f kg sin negociar. Ofertas al %s: %.0f kg",
+                max(existencias$Fecha), sum(existencias$PergaminoSeco + existencias$PergaminoEspecial),
+                sum(existencias$CsnTotal), max(ofertas$Fecha), sum(ofertas$Kilos)))
+
 tictoc::toc()

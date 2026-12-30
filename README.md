@@ -25,7 +25,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 ## Preparación de datos
 
 `DataPrep.R` se construye por partes. Lee desde enero del año anterior al último mes cerrado y hoy cubre la
-operación, los ingresos y costos de las trilladoras y su utilidad, por sucursal y mes:
+operación, los resultados de las trilladoras y de Arenales, talento humano y existencias:
 
 - `compras`, `ppto_compras` y `entradas`: kilos de pergamino, por calidad salvo el presupuesto.
 - `entradas_origen` y `paretos`: kilos por proveedor y municipio, y concentración del mes y del acumulado.
@@ -38,6 +38,9 @@ operación, los ingresos y costos de las trilladoras y su utilidad, por sucursal
 - `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
 - `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:
   de Arenales. Cada grupo de cuentas del ERP pasa a un rubro del PyG en `rubros_arenales`.
+- `talento_humano`: personal, horas extras y accidentes, por sucursal y mes.
+- `metas_sacos`: última meta de energía y movilización por saco, de otra app.
+- `existencias` y `ofertas`: pergamino, café sin negociar y ofertas pendientes del último día procesado.
 - `contabilidad` y `cuentas_sin_clasificar`: base contable y cuentas de Arenales por corregir en el ERP.
 - `entradas_arenales` y `despachos_arenales`: sacos de 62,5 kg.
 
