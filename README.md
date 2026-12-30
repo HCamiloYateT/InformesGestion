@@ -25,6 +25,7 @@ La aplicación solo construye vistas autorizadas y aún no consulta datos.
 ## Preparación de datos
 
 `DataPrep.R` se construye por partes. Hoy define el periodo (desde enero del año anterior al último mes cerrado),
-las sucursales y los puntos de compra. Requiere racafeCore, racafeBD, tidyverse, lubridate y tictoc.
+las sucursales, los puntos de compra, las calidades, los lotes con movimiento y las personas.
+Requiere racafeCore, racafeBD, tidyverse, lubridate, tictoc y las conexiones a Cafesys, ContabRacafe y Analítica.
 
 Para agregar un punto de compra, incluya una fila con su centro de costos en `puntos_compra`.
