@@ -4,7 +4,7 @@
 # Si cambia el texto de un título o de un rótulo, se cambia igual aquí.
 
 ## Sección de cada tabla en las plantillas y rótulos distintos a los de la vista; NA no se descarga.
-## Los conceptos que comparten rótulo se suman y "SECCIÓN|RÓTULO" envía la fila a otra sección
+## Los conceptos que comparten rótulo se suman
 .destinos <- list(
   compras = c(seccion = "COMPRAS", "% DE CUMPLIMIENTO" = "CUMPLIMIENTO %"),
   entradas = c(seccion = "ENTRADAS", "TOTAL" = "ENTRADAS REALIZADAS"),
@@ -19,13 +19,11 @@
   reclamos = c(seccion = "RECLAMOS", "TOTAL" = "TOTAL RECLAMOS"),
   ingresos = c(seccion = "INGRESOS", "TOTAL" = "TOTAL INGRESOS"),
   costos_fijos = c(seccion = "COSTOS FIJOS", "TOTAL" = "TOTAL COSTOS GESTIONABLES"),
-  costos_variables = c(seccion = "VARIABLES MOVILIZACIÓN",
-                       "ENERGÍA (KW)" = "VARIABLES ENERGÍA|KW CONSUMIDOS",
-                       "COSTO DE ENERGÍA (MILES DE $COP)" = "VARIABLES ENERGÍA|COSTOS DE ENERGÍA",
-                       "KW POR SACO" = "VARIABLES ENERGÍA|KW POR SACO",
-                       "NÚMERO DE MOVILIZADORES" = "MOVILIZADORES",
-                       "COSTO DE MOVILIZACIÓN (MILES DE $COP)" = "COSTOS DE MOVILIZACIÓN",
-                       "COSTO DE MOVILIZACIÓN POR SACO ($COP)" = "COSTOS DE MOVILIZACIÓN POR SACO"),
+  energia = c(seccion = "VARIABLES ENERGÍA", "ENERGÍA (KW)" = "KW CONSUMIDOS",
+              "COSTO DE ENERGÍA (MILES DE $COP)" = "COSTOS DE ENERGÍA"),
+  movilizacion = c(seccion = "VARIABLES MOVILIZACIÓN", "NÚMERO DE MOVILIZADORES" = "MOVILIZADORES",
+                   "COSTO DE MOVILIZACIÓN (MILES DE $COP)" = "COSTOS DE MOVILIZACIÓN",
+                   "COSTO DE MOVILIZACIÓN POR SACO ($COP)" = "COSTOS DE MOVILIZACIÓN POR SACO"),
   ut_operacional = c(seccion = "UTILIDAD OPERACIONAL", "TOTAL" = "UTILIDAD OPERACIONAL"),
   otros_ingresos = c(seccion = "OTROS INGRESOS", "TOTAL" = "OTROS INGRESOS"),
   # La plantilla solo tiene el total, que también se llama OTROS COSTOS
@@ -39,7 +37,7 @@
   cortes = c(seccion = "RESULTADO EN EL CORTE", "TOTAL" = "CORTES DE TRILLA"),
   ut_neta = c(seccion = "UTILIDAD NETA", "TOTAL" = "UTILIDAD NETA"),
   talento = c(seccion = "INDICADORES DE TALENTO HUMANO", "PLANTA DE PERSONAL TOTAL" = "PLANTA DE PERSONAL",
-              "COSTO $ HORAS EXTRAS" = "COSTO HORAS EXTRAS"))
+              "COSTO DE HORAS EXTRAS (MILES DE $COP)" = "COSTO HORAS EXTRAS"))
 
 ## Texto comparable: sin lo que va entre paréntesis, tildes, signos ni espacios sobrantes
 .clave <- function(x) {
@@ -59,10 +57,10 @@
     concepto <- vapply(filas, `[[`, "", "concepto")
     destino <- .destinos[[tabla]]
     rotulo <- ifelse(concepto %in% names(destino), destino[concepto], concepto)
-    seccion <- ifelse(grepl("|", rotulo, fixed = TRUE), sub("[|].*", "", rotulo), destino[["seccion"]])
+    rotulo[concepto == "META"] <- NA
     valor <- do.call(rbind, lapply(filas, `[[`, "valor"))
     colnames(valor) <- c(.trilladoras, "TOTAL")
-    rownames(valor) <- .llave(seccion, sub(".*[|]", "", rotulo))
+    rownames(valor) <- .llave(destino[["seccion"]], rotulo)
     valor <- valor[!is.na(rotulo), , drop = FALSE]
     rowsum(valor, rownames(valor))
   })

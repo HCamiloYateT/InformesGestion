@@ -34,8 +34,11 @@ descarga a la derecha y contenido. Los archivos quedan en pesos.
 - **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
 
-La ayuda de cada sección está en `.fuentes` (`consolidado.R`): dice qué significa el dato y quién lo digita, sin nombres
-de tablas. Las secciones que no están ahí no llevan ayuda.
+La ayuda de cada sección está en `.fuentes` (`consolidado.R`): dice qué significa el dato y de dónde sale, sin nombres de
+tablas. Las secciones que no están ahí no llevan ayuda.
+
+El dinero va en miles de $COP; solo el costo de movilización por saco va en pesos. Las metas de superiores, KW y
+movilización salen de los datos; la de rechazos es `.meta_rechazos` (`consolidado.R`). Reclamos no tiene meta.
 
 ## Descarga en Excel
 

@@ -32,8 +32,9 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
   if (.hay_datos) shiny::tags$div(class = "ml-auto d-flex align-items-center",
     shiny::tags$label(`for` = "FT_Mes", class = "mb-0 mr-2 text-muted d-none d-md-inline", "Mes de análisis"),
     .mes_analisis,
-    # Los meses del calendario no cambian al pasar el cursor
+    # Los botones de solo icono cambian al pasar el cursor; los meses del calendario, no
     shiny::tags$style(shiny::HTML(paste(
+      ".rf-btn.rf-btn--ghost:not(.disabled):not(:disabled):hover{background:#6C757D!important;color:#fff!important;}",
       ".rf-calendar.air-datepicker{--adp-cell-background-color-hover:transparent;",
       "--adp-background-color-hover:transparent;}",
       ".air-datepicker-cell.-month-:not(.-selected-):hover{background:transparent;color:inherit;}",

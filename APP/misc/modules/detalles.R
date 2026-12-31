@@ -39,7 +39,7 @@
     })),
     racafeForms::racafeActionBar(
       left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;", filtros),
-      right = shiny::tagAppendAttributes(`aria-label` = "Descargar en Excel",
+      right = shiny::tagAppendAttributes(title = "Descargar en Excel", `aria-label` = "Descargar en Excel",
         racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md",
                                           ns = ns))),
     shiny::uiOutput(ns("vacio")),
