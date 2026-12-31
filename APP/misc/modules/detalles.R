@@ -1,4 +1,4 @@
-# Estructura común de los detalles del Consolidado ----
+# Estructura común de los detalles ----
 # Todos llevan, en este orden: cajas con nota, filtros a la izquierda, descarga a la derecha y contenido.
 # Usan el periodo elegido en la vista y se descargan en Excel con una hoja de notas
 
@@ -29,8 +29,8 @@
   shiny::span(paste0("Detalle de ", nombre, " \u2013 ", paste(c(...), collapse = ", "), ". ", periodo$titulo))
 }
 
-## `cajas` trae el título y el icono de cada una
-.detalle_ui <- function(ns, cajas, filtros, ...) {
+## `cajas` trae el título y el icono de cada una; `metodologia`, los textos de la ayuda junto a los filtros
+.detalle_ui <- function(ns, cajas, filtros, ..., metodologia = NULL) {
   shiny::tagList(
     shiny::fluidRow(lapply(names(cajas), function(x) {
       shiny::column(12, class = "col-md-6 col-lg-3", racafeModulos::cajaValor_ui(ns(x), icono = cajas[[x]][[2]],
@@ -38,12 +38,14 @@
         footer = shiny::textOutput(ns(paste0(x, "_nota")), inline = TRUE)))
     })),
     racafeForms::racafeActionBar(
-      left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;", filtros),
+      left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;", filtros,
+        if (length(metodologia)) .ayuda("Metodología", metodologia)),
       right = shiny::tagAppendAttributes(title = "Descargar en Excel", `aria-label` = "Descargar en Excel",
         racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md",
                                           ns = ns))),
     shiny::uiOutput(ns("vacio")),
-    ...)
+    # Con pocas filas, la ayuda abierta quedaría cortada por el borde del detalle
+    if (length(metodologia)) shiny::div(style = "min-height:380px;", ...) else shiny::tagList(...))
 }
 
 .buscador <- function(ns, texto) {
