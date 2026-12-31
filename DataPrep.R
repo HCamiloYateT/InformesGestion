@@ -489,18 +489,22 @@ oportunidad_logistica <- bind_rows(MES = .leer_analitica("ANOPLOGMENSUAL"),
                                    ACUMULADO = .leer_analitica("ANOPLOGACUM"), .id = "Periodo") %>%
   select(Periodo, Sucursal, Fecha, Valor)
 
-## Metas del año: despachos en sacos por mes y proporción de preparaciones superiores
+## Metas de cada año: despachos en sacos por mes y proporción de preparaciones superiores, con la vigente aparte
 metas_despachos <- CargarDatos("ANMETASDESPACHOS") %>%
   filter(Item == "DESPACHOS") %>%
   transmute(Anho = as.numeric(Fecha), Sucursal = LimpiarNombres(Sucursal), MetaMes = Valor / 12) %>%
   filter(Anho >= year(fecha_ini), Sucursal %in% sucs$Sucursal)
 
-meta_superiores <- CargarDatos("ANMETASUPREMOS") %>%
+metas_superiores <- CargarDatos("ANMETASUPREMOS") %>%
   filter(Item == "PORCENTAJE DE SUPREMOS", Sucursal == "TOTAL") %>%
-  slice_max(as.numeric(Fecha), n = 1) %>%
-  pull(Valor)
+  transmute(Anho = as.numeric(Fecha), Meta = Valor)
+
+meta_superiores <- metas_superiores %>%
+  slice_max(Anho, n = 1) %>%
+  pull(Meta)
 
 if (length(meta_superiores) != 1) stop("ANMETASUPREMOS sin una meta única vigente", call. = FALSE)
+if (anyDuplicated(metas_superiores$Anho)) stop("ANMETASUPREMOS repite metas", call. = FALSE)
 if (anyDuplicated(metas_despachos[c("Anho", "Sucursal")])) stop("ANMETASDESPACHOS repite metas", call. = FALSE)
 
 ## Rechazos por producto
@@ -1042,9 +1046,9 @@ dir.create(dirname(ruta_datos), showWarnings = FALSE)
 ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
 save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, score_mensual,
      produccion, despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica,
-     metas_despachos, meta_superiores, ingresos, costos_fijos, costos_variables, movimientos_costos, entradas_puntos,
-     costos_puntos, ingresos_puntos, mezcla_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales,
-     despachos_arenales,
+     metas_despachos, meta_superiores, metas_superiores, ingresos, costos_fijos, costos_variables, movimientos_costos,
+     entradas_puntos, costos_puntos, ingresos_puntos, mezcla_puntos, cortes, otros_ingresos, otros_costos, utilidad,
+     entradas_arenales, despachos_arenales,
      facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
      cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
 Sys.chmod(ruta_temporal, "0664")

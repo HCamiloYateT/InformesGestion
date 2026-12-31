@@ -144,6 +144,17 @@
 .meta_rechazos <- c(meta = 0.005, aceptable = 0.02)
 .meta_oportunidad <- 0.987
 
+## Meta que aplica en el año de un periodo. Sin registro para un año anterior queda en NA: no se supone la vigente
+.meta_del_anho <- function(vigente, periodo, historicas = NULL) {
+  anho <- as.integer(format(periodo$mes, "%Y"))
+  if (anho == as.integer(format(fecha_ej, "%Y"))) return(vigente)
+  if (is.null(historicas)) NA_real_ else historicas$Meta[match(anho, historicas$Anho)]
+}
+# Los datos anteriores a esta tabla no la traen
+.metas_porcentuales <- list(
+  superiores = function(periodo) .meta_del_anho(meta_superiores, periodo, get0("metas_superiores")),
+  oportunidad = function(periodo) .meta_del_anho(.meta_oportunidad, periodo))
+
 ## Resultado del PyG en verde o rojo
 .fila_utilidad <- function(datos, concepto) {
   valor <- .valores(datos, concepto)
@@ -195,13 +206,13 @@
   superiores = function(leer, periodo) {
     datos <- leer(despachos_superiores)
     valor <- .valores(datos, "Superiores") / .valores(datos, "Total")
-    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje",
-               .color_meta(valor, meta_superiores), meta_superiores))
+    meta <- .metas_porcentuales$superiores(periodo)
+    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje", .color_meta(valor, meta), meta))
   },
   oportunidad = function(leer, periodo) {
     valor <- .directo(.del_periodo(oportunidad_logistica, periodo), "Valor")[c(.trilladoras, "TOTAL")]
-    list(.fila("OPORTUNIDAD LOGÍSTICA", valor, "porcentaje", .color_meta(valor, .meta_oportunidad),
-               .meta_oportunidad))
+    meta <- .metas_porcentuales$oportunidad(periodo)
+    list(.fila("OPORTUNIDAD LOGÍSTICA", valor, "porcentaje", .color_meta(valor, meta), meta))
   },
   rechazos = function(leer, periodo) .filas_detalle(leer(rechazos), "Item", .productos),
   rechazos_ind = function(leer, periodo) {

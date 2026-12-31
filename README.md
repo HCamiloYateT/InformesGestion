@@ -18,7 +18,7 @@ Consolidado se cambia entre acumulado o mensual y entre sucursal o total.
 
 Las trilladoras (`trilladora.R`) conservan la disposición de la versión anterior. Cada caja trae el mes y el acumulado,
 los dos con el año anterior y su variación. Proveedores, procedencia, superiores, oportunidad, la utilidad de los puntos
-de compra y el último cierre van en tablas. Las de ejecución presupuestal, proveedores y procedencia llevan la variación
+de compra y el último cierre van en tablas. Las que acompañan a las cajas operativas llevan la variación
 junto al valor del año; al elegir un valor del año anterior, el detalle abre en ese año.
 Los valores salen de las tablas del Consolidado (`.tablas_consolidado`), así que siempre coinciden con su columna. El
 server de cada vista se crea la primera vez que se abre y sus detalles solo leen su sucursal. La sección de puntos de
@@ -88,7 +88,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `score_mensual`: score de cada proveedor por sucursal y mes; `Estimado` marca los que no tienen score propio.
 - `produccion`, `despachos`, `rechazos` y `reclamos`: por producto.
 - `superiores` y `despachos_superiores`: combinaciones para marcar y sacos despachados por lote.
-- `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
+- `oportunidad_logistica`, `metas_despachos`, `meta_superiores` (vigente) y `metas_superiores` (por año): digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `movimientos_costos`: líneas de comprobante de costos fijos y variables del año, para la hoja Costos de la descarga.
   `EnInforme` dice en qué costo del informe suma cada una. La energía del informe se digita: no sale de aquí.
