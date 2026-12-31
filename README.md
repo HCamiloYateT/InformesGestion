@@ -23,7 +23,7 @@ junto al valor del año; al elegir un valor del año anterior, el detalle abre e
 Los valores salen de las tablas del Consolidado (`.tablas_consolidado`), así que siempre coinciden con su columna. El
 server de cada vista se crea la primera vez que se abre y sus detalles solo leen su sucursal. La sección de puntos de
 compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
-cierre (`.cierres`), con su fecha de consulta, y no cambian con el mes.
+cierre (`.cierres`), con la fecha de su información, y no cambian con el mes.
 
 ## Detalles
 
