@@ -18,7 +18,8 @@ se cambia entre acumulado o mensual y, en el Consolidado, sucursal o total.
 
 Las trilladoras usan la misma vista del Consolidado (`.consolidado_ui()` y `.consolidado_server()`), con el año de
 análisis, el mismo periodo del anterior y su variación. El server de cada vista se crea la primera vez que se abre y
-sus detalles solo leen su sucursal.
+sus detalles solo leen su sucursal. Además muestran la utilidad de sus puntos de compra
+(`.tablas_puntos()`) y las existencias, el café sin negociar y las ofertas del último cierre (`.tablas_cierre`).
 
 ## Detalles
 
@@ -43,7 +44,8 @@ La ayuda de cada sección está en `.fuentes` (`consolidado.R`): dice qué signi
 tablas. Las secciones que no están ahí no llevan ayuda.
 
 El dinero va en miles de $COP; solo el costo de movilización por saco va en pesos. Las metas de superiores, KW y
-movilización salen de los datos; la de rechazos y su límite aceptable son `.meta_rechazos` (`consolidado.R`). Reclamos no tiene meta.
+movilización salen de los datos; las de rechazos y oportunidad
+logística son `.meta_rechazos` y `.meta_oportunidad` (`consolidado.R`). Reclamos no tiene meta.
 Una meta igual para todas las trilladoras va en la nota de la tabla; si cambia entre ellas, en una fila.
 
 ## Descarga en Excel
