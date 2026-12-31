@@ -25,8 +25,10 @@
 .porcentaje <- function(x) ifelse(is.finite(x), .formatear(x, "porcentaje"), "No aplica")
 .con_signo <- function(x, formato = "miles") paste0(ifelse(is.finite(x) & x > 0, "+", ""), .formatear(x, formato))
 
-# Texto con color ----
-.resaltar <- function(texto, color) shiny::span(style = paste0("color:", color, ";"), texto)
+# Texto con color, sin espacios alrededor para que quede pegado a los paréntesis ----
+.resaltar <- function(texto, color) {
+  shiny::span(style = paste0("color:", color, ";"), texto, .noWS = c("outside", "inside"))
+}
 
 # Color por cumplimiento: verde si cumple la meta, rojo si no y ámbar entre la meta y el límite ----
 .color_meta <- function(x, meta, menor = FALSE, limite = meta) {

@@ -137,7 +137,7 @@
 # Procedencia ----
 .cajas_procedencia <- list(kilos = c("Entradas (kg)", "scale-balanced"), municipios = c("Municipios", "location-dot"),
                            pareto = c("Municipios Pareto", "ranking-star"), departamentos = c("Departamentos", "map"))
-.calidades <- c("Todas las calidades" = "", "Pergamino seco" = "PERGAMINO SECO", "Otros" = "OTROS")
+.calidades <- c("Todas las calidades" = "", "Pergamino seco" = "PERGAMINO SECO", "Especiales" = "ESPECIALES")
 
 .procedencia_ui <- function(id) {
   ns <- shiny::NS(id)

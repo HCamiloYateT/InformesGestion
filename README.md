@@ -13,33 +13,35 @@ La sección Admin solo aparece para los administradores: el grupo Analítica y l
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
 La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, que genera `DataPrep.R`; Git lo excluye.
-Muestran datos el Consolidado y las trilladoras; Arenales está pendiente. El mes se elige en el encabezado; en la vista
-se cambia entre acumulado o mensual y, en el Consolidado, sucursal o total.
+Muestran datos el Consolidado y las trilladoras; Arenales está pendiente. El mes se elige en el encabezado; en el
+Consolidado se cambia entre acumulado o mensual y entre sucursal o total.
 
-Las trilladoras van por cajas (`trilladora.R`): el periodo elegido, el otro corte y su variación frente al año anterior.
+Las trilladoras (`trilladora.R`) conservan la disposición de la versión anterior. Cada caja trae el mes y el acumulado,
+los dos con el año anterior y su variación. Proveedores, procedencia, superiores, oportunidad, la utilidad de los puntos
+de compra y el último cierre van en tablas.
 Los valores salen de las tablas del Consolidado (`.tablas_consolidado`), así que siempre coinciden con su columna. El
 server de cada vista se crea la primera vez que se abre y sus detalles solo leen su sucursal. La sección de puntos de
 compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
-cierre (`.cierres`) y no cambian con el mes.
+cierre (`.cierres`), con su fecha de consulta, y no cambian con el mes.
 
 ## Detalles
 
 Los valores de proveedores, procedencia, preparaciones superiores, costos fijos, puntos de compra y utilidad neta abren
-el detalle de su columna, en el periodo de la vista. En las trilladoras tienen detalle todas las cajas, salvo la utilidad
+el detalle de su columna, en el periodo de la vista; en las trilladoras el periodo se cambia dentro del detalle. En las trilladoras tienen detalle todas las cajas, salvo la utilidad
 operacional y la de antes del corte. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
 descarga a la derecha y contenido. Los archivos quedan en pesos.
 
 - **Kilos por origen:** siempre son los de `RESDIA`, que no guarda proveedor ni municipio. `DataPrep.R` los reparte por
   sucursal, mes y calidad según los tiquetes activos de `REGTRN`; lo que no tenga tiquete queda como `SIN TIQUETE`.
 - **Pareto:** el umbral está en `.pareto()` de `DataPrep.R` y en `.umbral_pareto`, porque los filtros lo recalculan.
-- **Procedencia:** `Pergamino` separa el pergamino seco (tipo 1, calidad 1) de los demás. Las coordenadas de los
+- **Procedencia:** `Pergamino` separa el pergamino seco (tipo 1, calidad 1, y el seco de Cundinamarca) de los especiales. Las coordenadas de los
   municipios son las de `ANDIVIPOLA`; las de las trilladoras, `.ubicacion_trilladoras` en `parametros.R`. Los rótulos que
   taparían a otro aparecen al acercar el mapa.
 - **Preparaciones superiores:** se abre por nombre comercial, marca, preparación con su defecto y lote.
   Lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
-- **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo por encima del 101%.
-- **Puntos de compra:** el mismo detalle de costos fijos (`.costos_server()`), por punto y sin presupuesto.
-- **Demás indicadores de una trilladora:** un solo módulo (`indicadores.R`) con composición y mes a mes. Lo que cambia
+- **Costos fijos:** en una trilladora, cada rubro abre en sus subgrupos y hay un mes a mes contra el presupuesto. La proyección repite el mes de análisis en los que faltan del año. Pasa a rojo por encima del 101%.
+- **Puntos de compra:** el mismo detalle de costos fijos (`.costos_server()`), sin presupuesto y con la comparación entre puntos.
+- **Demás indicadores de una trilladora:** un solo módulo (`indicadores.R`) con composición y mes a mes, mensual o acumulado. Lo que cambia
   en cada uno se define en `.indicadores_trilladora()`.
 - **Utilidad de un punto de compra:** `puntos_compra.R`. El punto no factura: sus sacos se valoran con la mezcla de
   producción de la trilladora en cada mes (`mezcla_puntos`) y el costo estándar de cada producto.

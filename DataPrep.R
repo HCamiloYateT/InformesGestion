@@ -148,7 +148,9 @@ stopifnot(!anyDuplicated(sucs$SucCod), !anyDuplicated(puntos_compra$CtbCecCos),
 
 ## Calidades de pergamino
 calidades <- ConsultaSistema("cafesys", "SELECT TipCaf, CalCod, CalNom AS Producto FROM CALTRN") %>%
-  mutate(Producto = recode(LimpiarNombres(Producto), "MOLIDOS" = "PASILLA MOLIDO", "SOLUBLE" = "PASILLA SOLUBLE"))
+  mutate(Producto = recode(LimpiarNombres(Producto), "MOLIDOS" = "PASILLA MOLIDO", "SOLUBLE" = "PASILLA SOLUBLE"),
+         Seco = (TipCaf %in% 1 & CalCod %in% 1) | grepl("SECO.*CUNDINAMARCA", Producto),
+         Pergamino = ifelse(Seco, "PERGAMINO SECO", "ESPECIALES"))
 
 ## Marcas
 marcas <- ConsultaSistema("syscafe", "SELECT MrcCod, MrcNom FROM NMARCAS")
@@ -198,6 +200,7 @@ if (anyDuplicated(lotes[c("SucCod", "LotCod")])) stop("LOTORD repite lotes en un
 ## Personas
 personas <- ConsultaSistema("syscafe", "SELECT PerCod, PerRazSoc FROM NPERSONA")
 
+message("Pergamino seco: ", paste(sort(unique(calidades$Producto[calidades$Seco])), collapse = ", "))
 message(sprintf("Auxiliares: %d calidades, %d lotes (%d sin producto del PyG) y %d personas",
                 nrow(calidades), nrow(lotes), sum(is.na(lotes$ProductoPyG)), nrow(personas)))
 rm(marcas, nom_comercial, preparaciones, defectos, productos)
@@ -223,7 +226,7 @@ res_diario <- ConsultaSistema("cafesys",
   left_join(sucs, by = "SucCod", relationship = "many-to-one") %>%
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
   mutate(Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
-         Pergamino = ifelse(TipCaf %in% 1 & CalCod %in% 1, "PERGAMINO SECO", "OTROS"))
+         Pergamino = coalesce(Pergamino, "ESPECIALES"))
 
 if (!all(c("COMPRAS", "ENTRADAS") %in% res_diario$TMoDes)) stop("RESDIA sin compras o sin entradas", call. = FALSE)
 
@@ -277,7 +280,7 @@ tiquetes <- ConsultaSistema("cafesys",
   left_join(calidades, by = c("TipCaf", "CalCod"), relationship = "many-to-one") %>%
   left_join(personas, by = "PerCod", relationship = "many-to-one") %>%
   group_by(Sucursal, Fecha = make_date(Anho, Mes), Calidad = coalesce(Producto, "SIN CALIDAD"),
-           Pergamino = ifelse(TipCaf %in% 1 & CalCod %in% 1, "PERGAMINO SECO", "OTROS"),
+           Pergamino = coalesce(Pergamino, "ESPECIALES"),
            Identificacion = sprintf("%.0f", PerCod),
            Proveedor = coalesce(PerRazSoc, paste("SIN NOMBRE", PerCod)), CodMun) %>%
   summarise(Kilos = sum(Kilos, na.rm = TRUE), .groups = "drop") %>%
@@ -971,11 +974,18 @@ if (anyDuplicated(metas_sacos[c("Sucursal", "Item")])) stop("Las metas por saco 
 
 # Existencias y ofertas ----
 ## Pergamino en sacos de 70 kg y café sin negociar (DspFac 4), en el último día procesado
+# Los códigos de pergamino seco son los de las calidades
+pergamino_seco <- calidades %>%
+  filter(Seco) %>%
+  transmute(Condicion = sprintf("(DspTipCaf = %d AND DspCalCod = %d)", as.integer(TipCaf), as.integer(CalCod))) %>%
+  pull(Condicion) %>%
+  paste(collapse = " OR ")
+
 existencias <- ConsultaSistema("syscafe",
                                sprintf("SELECT SucCod, MAX(DspFchPro) AS Dia,
-                                               SUM(CASE WHEN DspFac <> 4 AND DspTipCaf = 1 AND DspCalCod = 1
+                                               SUM(CASE WHEN DspFac <> 4 AND (%s)
                                                         THEN DspEntKls ELSE 0 END) AS KilosSeco,
-                                               SUM(CASE WHEN DspFac <> 4 AND NOT (DspTipCaf = 1 AND DspCalCod = 1)
+                                               SUM(CASE WHEN DspFac <> 4 AND NOT (%s)
                                                         THEN DspEntKls ELSE 0 END) AS KilosEspecial,
                                                SUM(CASE WHEN DspFac = 4 THEN DspCsnAK ELSE 0 END) AS CsnConAnticipo,
                                                SUM(CASE WHEN DspFac = 4 THEN DspCsnKls ELSE 0 END) AS CsnTotal,
@@ -987,6 +997,7 @@ existencias <- ConsultaSistema("syscafe",
                                                             FROM DSPMAT
                                                             WHERE CiaCod = 10)
                                         GROUP BY SucCod",
+                                       pergamino_seco, pergamino_seco,
                                        paste(sucs$SucCod, collapse = ", ")
                                        )
                                ) %>%
