@@ -142,8 +142,8 @@
 ## Indicadores que van en tabla junto a su caja: concepto del Consolidado, rótulo y el detalle que abren.
 ## Las que traen `bueno` comparan con el año anterior dentro de la celda (ver .indicadores_trilladora)
 .tablas_trilladora <- list(
-  ejecucion = list(c("compras", "PRESUPUESTO DE COMPRAS", "Presupuesto", NA, bueno = 0),
-                   c("compras", "% DE CUMPLIMIENTO", "Cumplimiento", NA, bueno = 1)),
+  ejecucion = list(c("compras", "PRESUPUESTO DE COMPRAS", "Presupuesto de compras", NA, bueno = 0),
+                   c("compras", "% DE CUMPLIMIENTO", "Cumplimiento del presupuesto", NA, bueno = 1)),
   proveedores = list(
     c("proveedores", "NÚMERO DE PROVEEDORES", "Número de proveedores", "proveedores", bueno = 0),
     c("proveedores", "PROVEEDORES PARETO", "Proveedores Pareto", "proveedores", bueno = 0),
@@ -236,7 +236,7 @@
     }))
   })
   tabla <- function(nombre, ...) {
-    shiny::div(style = "overflow-x:auto;", shiny::h6(class = "font-weight-bold mb-2", ...),
+    shiny::div(style = "overflow-x:auto;", if (...length()) shiny::h6(class = "font-weight-bold mb-2", ...),
                shiny::uiOutput(ns(paste0("tabla_", nombre, "-tabla"))))
   }
   con_icono <- function(icono, titulo, fuente) {
@@ -252,15 +252,13 @@
     shiny::div(class = "mb-3", shiny::h1(class = "mb-1", paste("Indicadores de gestión de", .secciones[[id]])),
       shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
     seccion("operativa",
-      # Dentro de un div, la caja conserva su altura y no se estira hasta la de las tablas
+      # Distribución 3-3-6: la ejecución del presupuesto no cabe en tres columnas y va debajo de las dos cajas.
+      # Dentro de un div, la caja conserva su altura y no se estira
       shiny::fluidRow(
-        columna(4, shiny::div(caja("compras")), shiny::div(class = "mt-3", tabla("ejecucion",
-          con_icono("bullseye", "Ejecución presupuestal", c("Presupuesto: valor estimado de compras, en kilos.",
-            "Cumplimiento: kilos comprados \u00f7 presupuesto.",
-            "Entre paréntesis, la variación frente al mismo periodo del año anterior.",
-            "La del cumplimiento va en puntos porcentuales (pp)."))))),
-        columna(3, shiny::div(caja("entradas"))),
-        columna(5,
+        shiny::column(12, class = "col-lg-6 mb-3",
+          shiny::fluidRow(columna(6, shiny::div(caja("compras"))), columna(6, shiny::div(caja("entradas")))),
+          tabla("ejecucion")),
+        shiny::column(12, class = "col-lg-6 mb-3",
           tabla("proveedores", con_icono("users", "Indicadores de proveedores", c(
             "Número de proveedores: los que entregaron café en el periodo.", .fuentes$proveedores))),
           shiny::hr(class = "my-2"),
@@ -415,7 +413,7 @@
       }
       base <- function(datos, ...) {
         tabla <- .tabla_base(datos, ..., column_padding = 4)
-        # Las dos del mismo costado llevan las columnas alineadas; la de compras se ajusta a su contenido
+        # Proveedores y procedencia llevan las columnas alineadas; la de compras se ajusta a su contenido
         if (nombre == "ejecucion") return(tabla)
         gt::cols_width(tabla, Concepto ~ gt::pct(34), c(Mes, Acum) ~ gt::pct(18), gt::everything() ~ gt::pct(15))
       }
