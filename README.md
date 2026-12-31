@@ -16,15 +16,17 @@ La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, qu
 Muestran datos el Consolidado y las trilladoras; Arenales está pendiente. El mes se elige en el encabezado; en la vista
 se cambia entre acumulado o mensual y, en el Consolidado, sucursal o total.
 
-Las trilladoras usan la misma vista del Consolidado (`.consolidado_ui()` y `.consolidado_server()`), con el año de
-análisis, el mismo periodo del anterior y su variación. El server de cada vista se crea la primera vez que se abre y
-sus detalles solo leen su sucursal. Además muestran la utilidad de sus puntos de compra
-(`.tablas_puntos()`) y las existencias, el café sin negociar y las ofertas del último cierre (`.tablas_cierre`).
+Las trilladoras van por cajas (`trilladora.R`): el periodo elegido, el otro corte y su variación frente al año anterior.
+Los valores salen de las tablas del Consolidado (`.tablas_consolidado`), así que siempre coinciden con su columna. El
+server de cada vista se crea la primera vez que se abre y sus detalles solo leen su sucursal. La sección de puntos de
+compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
+cierre (`.cierres`) y no cambian con el mes.
 
 ## Detalles
 
 Los valores de proveedores, procedencia, preparaciones superiores, costos fijos, puntos de compra y utilidad neta abren
-el detalle de su columna, en el periodo de la vista. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
+el detalle de su columna, en el periodo de la vista. En las trilladoras tienen detalle todas las cajas, salvo la utilidad
+operacional y la de antes del corte. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
 descarga a la derecha y contenido. Los archivos quedan en pesos.
 
 - **Kilos por origen:** siempre son los de `RESDIA`, que no guarda proveedor ni municipio. `DataPrep.R` los reparte por
@@ -37,6 +39,10 @@ descarga a la derecha y contenido. Los archivos quedan en pesos.
   Lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
 - **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo por encima del 101%.
 - **Puntos de compra:** el mismo detalle de costos fijos (`.costos_server()`), por punto y sin presupuesto.
+- **Demás indicadores de una trilladora:** un solo módulo (`indicadores.R`) con composición y mes a mes. Lo que cambia
+  en cada uno se define en `.indicadores_trilladora()`.
+- **Utilidad de un punto de compra:** `puntos_compra.R`. El punto no factura: sus sacos se valoran con la mezcla de
+  producción de la trilladora en cada mes (`mezcla_puntos`) y el costo estándar de cada producto.
 - **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
 
@@ -73,7 +79,7 @@ formato. Las fórmulas de la plantilla se respetan.
 `DataPrep.R` se construye por partes. Lee desde enero del año anterior al último mes cerrado y hoy cubre la
 operación, los resultados de las trilladoras y de Arenales, talento humano y existencias:
 
-- `compras`, `ppto_compras` y `entradas`: kilos de pergamino, por calidad salvo el presupuesto.
+- `compras`, `ppto_compras` y `entradas`: kilos de pergamino, por tipo (`Pergamino`) y calidad salvo el presupuesto.
 - `entradas_origen` y `paretos`: kilos por proveedor y municipio, y concentración del mes y del acumulado.
 - `score_proveedores`: score de cumplimiento ponderado del mes y del acumulado, por sucursal y total.
 - `score_mensual`: score de cada proveedor por sucursal y mes; `Estimado` marca los que no tienen score propio.
@@ -83,7 +89,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `movimientos_costos`: líneas de comprobante de costos fijos y variables del año, para la hoja Costos de la descarga.
   `EnInforme` dice en qué costo del informe suma cada una. La energía del informe se digita: no sale de aquí.
-- `entradas_puntos`, `costos_puntos` e `ingresos_puntos`: de los puntos de compra.
+- `entradas_puntos`, `costos_puntos`, `ingresos_puntos` y `mezcla_puntos`: de los puntos de compra.
 - `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
 - `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:
   de Arenales. Cada grupo de cuentas del ERP pasa a un rubro del PyG en `rubros_arenales`.
