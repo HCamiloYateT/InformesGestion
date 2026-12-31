@@ -24,81 +24,49 @@
                             talento = "Indicadores de talento humano")
 
 # Origen de los datos de cada sección y tabla ----
-## Qué guarda cada fuente que lee DataPrep.R
-.catalogo <- c(
-  RESDIA = "Resumen diario: kilos de compras y de entradas",
-  REGTRN = "Tiquetes de entrada: proveedor, municipio y calidad",
-  EXCMVI = "Movimientos de lotes: producción y despachos",
-  LOTORD = "Lotes: línea, marca, nombre comercial y defecto",
-  CTBCPBM1 = "Movimientos contables: costos fijos, movilización y puntos de compra",
-  NCUENTAS = "Cuentas contables", TipoGast = "Grupo de cada cuenta",
-  TipGrpAc = "Tipo de cada grupo (fijo o variable)", NSubgrup = "Subgrupo de cada cuenta",
-  CORTRLL = "Cortes de trilla: resultado y merma", NMARCOM = "Nombres comerciales y su preparación",
-  NPREPARA = "Preparaciones", NDEFECTO = "Defectos", NPERSONA = "Nombres de proveedores y asociados",
-  ANPPTOCOMPRAS = "Presupuesto de compras", ANDIVIPOLA = "Departamentos, municipios y coordenadas",
-  ANPYGCLPRO = "Producto del PyG de cada línea", ANTRILLTEREXC = "Trillas para terceros: excelsos",
-  ANTRILLTERCOP = "Trillas para terceros: consumos y pasillas", ANTRASLADOS = "Traslados entre trilladoras",
-  ANRECHAZOSTRL = "Rechazos de trilladoras", ANRECLAMOSTRL = "Reclamos de trilladoras",
-  ANCOSTOEST = "Costo estándar por saco, producto, sucursal y año", ANPYGPTCOS = "Presupuesto anual de costos fijos",
-  ANKWENERGIA = "Energía consumida, en kW", ANVALENERGIA = "Valor de la energía",
-  ANMOVILIZADORES = "Número de movilizadores", ANMETASKW = "Metas por saco",
-  ANMETASCOSTOS = "Metas por saco y costo del cisco", ANMETASUPREMOS = "Meta de preparaciones superiores",
-  ANOTROSINGRESOS = "Otros ingresos", ANOTROSCOSTOS = "Otros costos", ANPERSONAL = "Planta de personal",
-  ANNUMHOREXTRA = "Horas extras", ANEMPHOREXTRA = "Empleados con horas extras",
-  ANVALHOREXTRA = "Costo de las horas extras", ANNUMACCIDENTES = "Número de accidentes",
-  ANDIASACCIDENTES = "Días de ausencia por accidentes", "Scores.xlsx" = "Score de cada proveedor",
-  "MaestroSuperiores.xlsx" = "Preparación y defecto que cuentan como superiores")
-
-## Fuentes de cada sección o tabla y, si hace falta, cómo se calcula
-.cuentas <- c("CTBCPBM1", "NCUENTAS", "TipoGast", "TipGrpAc", "NSubgrup")
-.trillas <- c("ANTRILLTEREXC", "ANTRILLTERCOP")
+## Orienta a la operación: qué significa cada dato, de dónde sale y quién lo digita. Sin nombres de tablas
+.digitado <- "Lo digita el área dueña del proceso."
 .tasa <- "Sobre despachos: verde hasta el 0.5%, ámbar hasta el 2% y rojo desde ahí."
+.reparto <- "Los kilos son los del resumen diario, repartidos según los tiquetes de entrada."
+.pareto_nota <- "Pareto: los que suman cerca del 80% de los kilos."
 .fuentes <- list(
-  compras = list(c("RESDIA", "ANPPTOCOMPRAS")),
-  entradas = list("RESDIA"),
-  proveedores = list(c("RESDIA", "REGTRN", "NPERSONA", "Scores.xlsx"),
-                     "Los kilos son los de RESDIA, repartidos entre los proveedores según sus tiquetes.",
-                     "Pareto: los que suman cerca del 80% de los kilos.",
-                     "Sin score se usa un estimado de la sucursal."),
-  procedencia = list(c("RESDIA", "REGTRN", "ANDIVIPOLA"),
-                     "Los kilos son los de RESDIA, repartidos entre los municipios según sus tiquetes.",
-                     "Pareto: los que suman cerca del 80% de los kilos."),
-  produccion = list(c("EXCMVI", "LOTORD", "ANPYGCLPRO", "ANTRASLADOS", .trillas),
-                    "El producto nacional se lleva a sacos de 70 kg."),
-  despachos = list(c("EXCMVI", "LOTORD", "ANPYGCLPRO", .trillas), "El producto nacional se lleva a sacos de 70 kg."),
-  superiores = list(c("EXCMVI", "LOTORD", "NMARCOM", "NPREPARA", "NDEFECTO", "MaestroSuperiores.xlsx",
-                      "ANMETASUPREMOS"), "Sacos superiores sobre los despachos sin consumos ni pasillas."),
-  rechazos = list("ANRECHAZOSTRL", .tasa),
-  reclamos = list("ANRECLAMOSTRL", .tasa),
-  ingresos = list(c("EXCMVI", .trillas, "ANCOSTOEST"), "Sacos despachados por el costo estándar de su producto."),
-  costos_fijos = list(.cuentas, "No incluye los puntos de compra."),
-  costos_fijos_ind = list(c(.cuentas, "ANPYGPTCOS"),
-                          "El presupuesto anual se reparte por igual en los doce meses.",
-                          "En rojo, lo que pasa del 101%."),
-  costos_variables = list(c("ANKWENERGIA", "ANVALENERGIA", "ANMOVILIZADORES", "CTBCPBM1", "ANMETASKW",
-                            "ANMETASCOSTOS"),
-                          "La movilización sale de la contabilidad, sin los puntos de compra.",
-                          "Los valores por saco usan la producción."),
-  ut_operacional = list(NULL, "Ingresos menos costos fijos y costos variables."),
-  otros_ingresos = list("ANOTROSINGRESOS"),
-  otros_costos = list(c("ANRECHAZOSTRL", "ANCOSTOEST", "CORTRLL", "ANMETASCOSTOS", "ANOTROSCOSTOS"),
-                      "Rechazos: sacos rechazados por su costo estándar.",
-                      "Cisco: merma de los cortes de trilla por su costo."),
-  puntos_compra = list(.cuentas, "Son los centros de costo de los puntos de compra."),
-  ut_antes_corte = list(NULL,
-                        "Utilidad operacional más otros ingresos, menos otros costos y costos de puntos de compra."),
-  cortes = list("CORTRLL", "Valor obtenido por saco por sus sacos, en el mes en que empezó el corte."),
-  ut_neta = list(NULL, "Utilidad antes del corte más el resultado del corte."),
-  talento = list(c("ANPERSONAL", "ANNUMHOREXTRA", "ANEMPHOREXTRA", "ANVALHOREXTRA", "ANNUMACCIDENTES",
-                   "ANDIASACCIDENTES"),
-                 "La planta es el promedio de los meses y su total, el promedio de las trilladoras."))
+  compras = c("Compras: kilos comprados según el resumen diario del ERP.", paste("Presupuesto:", tolower(.digitado))),
+  entradas = "Kilos recibidos en la trilladora, con sus ajustes, según el resumen diario del ERP.",
+  proveedores = c(.reparto, .pareto_nota,
+                  "Score: calificación de cada proveedor; si no tiene, se usa un estimado de la sucursal."),
+  procedencia = c(.reparto, "Municipio: el que se registra en el tiquete de entrada.", .pareto_nota),
+  produccion = c("Sacos producidos en cada lote, según los movimientos del ERP.",
+                 "El producto nacional se lleva a sacos de 70 kg.",
+                 "Traslados entre trilladoras y trillas para terceros: los digita el área dueña del proceso."),
+  despachos = c("Sacos despachados de cada lote, según los movimientos del ERP.",
+                "El producto nacional se lleva a sacos de 70 kg.",
+                "Trillas para terceros: las digita el área dueña del proceso."),
+  superiores = c("Sacos despachados cuya preparación y defecto están marcados como superiores.",
+                 "El porcentaje es sobre los despachos sin consumos ni pasillas.",
+                 paste("Meta:", tolower(.digitado))),
+  rechazos = c("Sacos rechazados. Los digita el área de Calidad.", .tasa),
+  reclamos = c("Sacos con reclamo. Los digita el área dueña del proceso.", .tasa),
+  ingresos = c("Sacos despachados por el costo estándar de su producto.",
+               "Costo estándar por saco: lo digita el área dueña del proceso."),
+  costos_fijos = c("Movimientos contables de las cuentas de costo fijo, por rubro.",
+                   "No incluye los puntos de compra."),
+  costos_variables = c("Energía, movilizadores y metas: los digita el área dueña del proceso.",
+                       "Costo de movilización: contabilidad, sin los puntos de compra.",
+                       "Los valores por saco se calculan sobre la producción."),
+  otros_ingresos = .digitado,
+  otros_costos = c("Rechazos: sacos que digita Calidad, por su costo estándar.",
+                   "Cisco: merma de los cortes de trilla, por su costo.",
+                   "Otros costos: los digita el área dueña del proceso."),
+  puntos_compra = "Movimientos contables de los centros de costo de los puntos de compra.",
+  cortes = "Cortes de trilla del ERP: valor obtenido por saco por sus sacos, en el mes en que empezó el corte.",
+  talento = c("Personal, horas extras y accidentes: los digita el área dueña del proceso.",
+              "La planta es el promedio de los meses y su total, el promedio de las trilladoras."))
 
-## Título con la ayuda de su origen. Se abre con un clic y no cambia al pasar el cursor
+## Título con la ayuda de su origen, si la tiene. Se abre con un clic y no cambia al pasar el cursor
 .con_fuente <- function(titulo, nombre) {
-  tablas <- .fuentes[[nombre]][[1]]
-  origen <- lapply(tablas, function(x) shiny::tagList(shiny::tags$b(paste0(x, ":")), paste0(.catalogo[[x]], ".")))
+  if (is.null(.fuentes[[nombre]])) return(titulo)
   ayuda <- racafeForms::racafeMethodology(title = "Origen de los datos", icon = "info",
-    racafeForms::racafeNoticeList(c(origen, .fuentes[[nombre]][-1]), variant = "footnote"))
+    racafeForms::racafeNoticeList(.fuentes[[nombre]], variant = "footnote"))
   dependencias <- htmltools::findDependencies(ayuda)
   ayuda <- htmltools::tagQuery(ayuda)$
     find("summary")$removeAttrs("title")$addAttrs(style = "background:#fff;color:#DA291C;")$resetSelected()$
@@ -309,7 +277,7 @@
     seccion("reclamos", tabla("reclamos"), tabla("reclamos_ind")),
     seccion("ingresos", tabla("ingresos")),
     seccion("costos_fijos", shiny::uiOutput(ns("costos_fijos-tabla")),
-      tabla("costos_fijos_ind", .con_fuente("Ejecución del presupuesto", "costos_fijos_ind"))),
+      tabla("costos_fijos_ind", "Ejecución del presupuesto")),
     seccion("costos_variables", tabla("costos_variables")),
     seccion("ut_operacional", tabla("ut_operacional")),
     seccion("otros_ingresos", tabla("otros_ingresos")),

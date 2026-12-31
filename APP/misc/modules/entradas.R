@@ -63,7 +63,7 @@
   ns <- shiny::NS(id)
   .detalle_ui(ns, .cajas_proveedores,
     shiny::tagList(.buscador(ns, "Buscar identificación o proveedor"), .selector_pareto(ns("pareto"))),
-    .tabla_ui(ns("tabla")))
+    .tabla_ui(ns("tabla"), larga = TRUE))
 }
 
 .proveedores_server <- function(id, universo, periodo) {
@@ -104,10 +104,13 @@
       }),
       Acumulado = .especificar("Acumulado (%)", "porcentaje", align = "right"),
       Score = .especificar("Score", "kilos", align = "right"),
-      Pareto = .especificar("Pareto", align = "center", style = .marca_pareto))
+      # Con cientos de filas, el color en la celda es más rápido que en el estilo de la tabla
+      Pareto = .especificar("Pareto", align = "center", cell = function(valor, ...) {
+        if (valor == "Sí") shiny::tags$b(style = "color:#1A7A5E;", valor) else valor
+      }))
 
     racafeModulos::TablaVancouver("tabla", data = shiny::reactive(visibles()[names(especificaciones)]),
-      col_specs = especificaciones, searchable = FALSE, descargable = FALSE, page_size = 15,
+      col_specs = especificaciones, searchable = FALSE, descargable = FALSE, page_size = .sin_paginas,
       footer = shiny::reactive({
         datos <- shiny::req(detalle())
         filas <- visibles()
@@ -143,9 +146,8 @@
     shiny::fluidRow(
       shiny::column(12, class = "col-lg-6 mb-3", leaflet::leafletOutput(ns("mapa"), height = "480px")),
       shiny::column(12, class = "col-lg-6",
-        shiny::div(style = "max-height:480px;overflow:auto;",
-          racafeModulos::TablaVancouverUI(ns("tabla"), searchable = FALSE, descargable = FALSE, sortable = FALSE,
-            footer = "Seleccione un departamento para ver sus municipios y un municipio para ubicarlo en el mapa.")))))
+        .tabla_ui(ns("tabla"), larga = TRUE,
+          footer = "Seleccione un municipio para ubicarlo en el mapa y un departamento para ocultar los suyos."))))
 }
 
 ## Texto de un municipio en el mapa
@@ -191,13 +193,15 @@
   seq_len(nrow(datos)) %in% puestos
 }
 
-## Trilladoras: en rojo las del detalle y en gris las demás
+## La trilladora de la columna elegida; en el total, todas
+.sedes <- function(sucursal) {
+  .ubicacion_trilladoras[sucursal == "TOTAL" | .ubicacion_trilladoras$Sucursal == sucursal, ]
+}
 .capa_trilladoras <- function(mapa, sucursal) {
-  del_detalle <- sucursal == "TOTAL" | .ubicacion_trilladoras$Sucursal == sucursal
-  leaflet::addAwesomeMarkers(mapa, lng = .ubicacion_trilladoras$Lng, lat = .ubicacion_trilladoras$Lat,
-    group = "Trilladoras", label = paste("Trilladora", .ubicacion_trilladoras$Sucursal),
-    icon = leaflet::awesomeIcons(icon = "industry", library = "fa", iconColor = "#fff",
-                                 markerColor = ifelse(del_detalle, "red", "gray")))
+  sedes <- .sedes(sucursal)
+  leaflet::addAwesomeMarkers(mapa, lng = sedes$Lng, lat = sedes$Lat, group = "Trilladoras",
+    label = paste("Trilladora", sedes$Sucursal),
+    icon = leaflet::awesomeIcons(icon = "industry", library = "fa", iconColor = "#fff", markerColor = "red"))
 }
 
 .colores_calor <- c("#FDE0C5", "#F8A07E", "#EB4A40", "#A01A1F")
@@ -208,7 +212,7 @@
 
 ## Encuadra los municipios con entradas y la trilladora del detalle
 .encuadrar <- function(mapa, datos, sucursal) {
-  sedes <- .ubicacion_trilladoras[sucursal == "TOTAL" | .ubicacion_trilladoras$Sucursal == sucursal, ]
+  sedes <- .sedes(sucursal)
   lng <- range(datos$Lng, sedes$Lng, na.rm = TRUE)
   lat <- range(datos$Lat, sedes$Lat, na.rm = TRUE)
   leaflet::fitBounds(mapa, lng[1], lat[1], lng[2], lat[2], options = list(padding = c(25, 25), maxZoom = 10))
@@ -230,9 +234,9 @@
     elegir <- function(origen) seleccion(if (identical(origen, seleccion())) "" else origen)
     elegido <- shiny::reactive(visibles()[visibles()$Origen %in% seleccion(), ])
 
-    ## Cada apertura y cada calidad empiezan con los departamentos cerrados y sin municipio elegido
+    ## Cada apertura y cada calidad empiezan con la tabla completa y sin municipio elegido
     shiny::observeEvent(list(universo(), calidad()), {
-      abiertos(character())
+      abiertos(as.character(detalle()$departamentos$Departamento))
       seleccion("")
     })
     shiny::observeEvent(input$pareto, {
@@ -330,7 +334,7 @@
       Pareto = .especificar("Pareto", align = "center", style = estilo))
     tabla <- racafeModulos::TablaVancouver("tabla", data = filas, columnas = names(especificaciones),
       col_specs = especificaciones, modo_seleccion = "fila", sortable = FALSE, searchable = FALSE,
-      descargable = FALSE, page_size = 2000, subtitulo = shiny::reactive({
+      descargable = FALSE, page_size = .sin_paginas, subtitulo = shiny::reactive({
         datos <- elegido()
         if (nrow(datos)) sprintf("Seleccionado: %s, %s. %s kg.", datos$Municipio, datos$Departamento,
                                  .formatear(datos$Kilos, "coma"))
@@ -339,9 +343,7 @@
       fila <- tabla$seleccion()$fila
       tabla$limpiar()
       if (fila$Tipo == "Municipio") elegir(fila$Id)
-      if (fila$Tipo == "Departamento") {
-        abiertos(if (fila$Id %in% abiertos()) setdiff(abiertos(), fila$Id) else c(abiertos(), fila$Id))
-      }
+      if (fila$Tipo == "Departamento") abiertos(.alternar(abiertos(), fila$Id))
     })
 
     output$excel <- shiny::downloadHandler(

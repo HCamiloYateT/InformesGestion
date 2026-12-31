@@ -474,9 +474,9 @@ superiores <- desp_superiores %>%
   summarise(Sacos = sum(SacosFisicos, na.rm = TRUE), UltimoMes = max(Fecha), .groups = "drop") %>%
   arrange(!is.na(Superior), desc(Sacos))
 
-## Participación de superiores en los despachos, por preparación y defecto
+## Participación de superiores en los despachos, por lote
 despachos_superiores <- desp_superiores %>%
-  group_by(Sucursal, Fecha, MrcNom, MCNom, NomPre, DefNom, Superior) %>%
+  group_by(Sucursal, Fecha, LotCod, MrcNom, MCNom, NomPre, DefNom, Superior) %>%
   summarise(Superiores = sum(SacosFisicos[Superior %in% 1], na.rm = TRUE),
             SinMarca = sum(SacosFisicos[is.na(Superior)], na.rm = TRUE),
             Total = sum(SacosFisicos, na.rm = TRUE), .groups = "drop")
