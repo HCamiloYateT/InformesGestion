@@ -5,6 +5,11 @@
 .tiene_puntos <- function(sucursal) any(costos_puntos$Sucursal == sucursal) || length(.puntos_trilladora(sucursal)) > 0
 
 .corto_periodo <- function(p) paste0(if (p$acumulado) "Acum. ", .mes_corto(p$mes))
+## En las cajas el periodo va sin abreviaturas
+.largo_periodo <- function(p) {
+  mes <- .definir_periodo(p$mes, FALSE)$titulo
+  if (p$acumulado) paste("Acumulado a", tolower(mes)) else mes
+}
 
 # Indicadores ----
 ## Cada uno trae el título y el icono de su caja, su valor en un periodo y lo que necesita su detalle.
@@ -33,12 +38,14 @@
   }
   # Una línea por periodo con el valor que se compara y su cumplimiento
   contra <- function(rotulo, tabla, concepto, periodos) lapply(unname(periodos), function(p) {
-    shiny::tagList(paste0(rotulo, " ", .corto_periodo(p), ": "), shiny::tags$b(.formatear(de(tabla, concepto, p)$valor,
-      "coma")), " (", dato(de(tabla, "% DE CUMPLIMIENTO", p)), ")")
+    periodo <- tolower(.largo_periodo(p))
+    shiny::tagList(paste0(rotulo, if (p$acumulado) " del " else " de ", periodo, ": "),
+                   shiny::tags$b(.formatear(de(tabla, concepto, p)$valor, "coma")), " (",
+                   dato(de(tabla, "% DE CUMPLIMIENTO", p)), ")")
   })
   # Una línea con el mes y el acumulado
   ambos <- function(rotulo, tabla, concepto, q, final = NULL) {
-    list(shiny::tagList(paste0(rotulo, ": "), dato(de(tabla, concepto, q$Mes)), "; acum. ",
+    list(shiny::tagList(paste0(rotulo, ": "), dato(de(tabla, concepto, q$Mes)), "; acumulado ",
                         dato(de(tabla, concepto, q$Acum)), final))
   }
   comparar <- function(nombre, valor, cumplimiento = TRUE) {
@@ -68,9 +75,7 @@
   list(
     compras = indicador("Compras (kg)", "scale-balanced", tablas$compras, "COMPRAS REALIZADAS", unidad = "Kilos",
       fuente = "compras", calidades = compras,
-      comparar = comparar("Presupuesto", function(p) de("compras", "PRESUPUESTO DE COMPRAS", p)$valor),
-      notas = function(q) contra("Ppto.", "compras", "PRESUPUESTO DE COMPRAS",
-                                 q[c("Mes", "MesAnt", "Acum", "AcumAnt")])),
+      comparar = comparar("Presupuesto", function(p) de("compras", "PRESUPUESTO DE COMPRAS", p)$valor)),
     entradas = indicador("Entradas (kg)", "truck-ramp-box", tablas$entradas, unidad = "Kilos", fuente = "entradas",
       calidades = entradas),
     produccion = con_producto("produccion", "Producción (sacos de 70 kg)", "industry", unidad = "Sacos"),
@@ -134,16 +139,37 @@
 .secciones_trilladora <- c(operativa = "Información operativa", financiera = "Información financiera (miles de $COP)",
                            puntos = "Utilidad de los puntos de compra", otros = "Otros indicadores")
 
-## Indicadores que van en tabla junto a su caja: concepto del Consolidado, rótulo y el detalle que abren
+## Indicadores que van en tabla junto a su caja: concepto del Consolidado, rótulo y el detalle que abren.
+## Las que traen `bueno` comparan con el año anterior dentro de la celda (ver .indicadores_trilladora)
 .tablas_trilladora <- list(
-  origen = list(c("proveedores", "NÚMERO DE PROVEEDORES", "NÚMERO DE PROVEEDORES", "proveedores"),
-                c("proveedores", "PROVEEDORES PARETO", "PARETO DE PROVEEDORES", "proveedores"),
-                c("proveedores", "SCORE PONDERADO", "SCORE DE CUMPLIMIENTO PONDERADO", "proveedores"),
-                c("procedencia", "NÚMERO DE MUNICIPIOS", "NÚMERO DE MUNICIPIOS", "procedencia"),
-                c("procedencia", "MUNICIPIOS PARETO", "PARETO DE MUNICIPIOS", "procedencia")),
+  ejecucion = list(c("compras", "PRESUPUESTO DE COMPRAS", "Presupuesto", NA, bueno = 0),
+                   c("compras", "% DE CUMPLIMIENTO", "Cumplimiento", NA, bueno = 1)),
+  proveedores = list(
+    c("proveedores", "NÚMERO DE PROVEEDORES", "Número de proveedores", "proveedores", bueno = 0),
+    c("proveedores", "PROVEEDORES PARETO", "Proveedores Pareto", "proveedores", bueno = 0),
+    c("proveedores", "SCORE PONDERADO", "Score de cumplimiento ponderado", "proveedores", bueno = 1)),
+  procedencia = list(c("procedencia", "NÚMERO DE MUNICIPIOS", "Número de municipios", "procedencia", bueno = 0),
+                     c("procedencia", "MUNICIPIOS PARETO", "Municipios Pareto", "procedencia", bueno = 0)),
   calidad = list(c("superiores", "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", "% PREPARACIONES SUPERIORES",
                    "superiores"),
                  c("oportunidad", "OPORTUNIDAD LOGÍSTICA", "% OPORTUNIDAD LOGÍSTICA", "oportunidad")))
+
+## Variación entre paréntesis: tasa con un decimal o, si es un porcentaje, puntos con dos.
+## El signo y el color salen de lo que se muestra, para no escribir -0.0%
+.variacion_celda <- function(valor, anterior, formato, bueno) {
+  puntos <- formato == "porcentaje"
+  cambio <- round(100 * .cambio(valor, anterior, formato), if (puntos) 2 else 1)
+  texto <- if (!is.finite(cambio)) "\u2014" else paste0(if (cambio > 0) "+",
+    formatC(cambio + 0, format = "f", digits = if (puntos) 2 else 1, big.mark = ","), if (puntos) " pp" else "%")
+  shiny::tags$span(style = paste0("font-size:0.85em;font-weight:400;margin-left:4px;color:",
+                                  .color_cambio(cambio, bueno), ";"), paste0("(", texto, ")"))
+}
+
+## Un periodo sin presupuesto registrado no es un presupuesto de cero
+.con_presupuesto <- function(sucursal, p) {
+  x <- .en_periodo(ppto_compras[ppto_compras$Sucursal == sucursal, ], p$desde, p$hasta)
+  any(!is.na(x$Presupuesto))
+}
 
 # Último cierre disponible ----
 ## No depende del mes de análisis
@@ -213,6 +239,9 @@
     shiny::div(style = "overflow-x:auto;", shiny::h6(class = "font-weight-bold mb-2", ...),
                shiny::uiOutput(ns(paste0("tabla_", nombre, "-tabla"))))
   }
+  con_icono <- function(icono, titulo, fuente) {
+    shiny::tagList(shiny::icon(icono, class = "mr-2", style = "color:#DA291C;"), .titulo_caja(titulo, fuente))
+  }
   seccion <- function(nombre, ..., ayuda = NULL) {
     titulo <- .secciones_trilladora[[nombre]]
     racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...,
@@ -223,9 +252,22 @@
     shiny::div(class = "mb-3", shiny::h1(class = "mb-1", paste("Indicadores de gestión de", .secciones[[id]])),
       shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
     seccion("operativa",
-      shiny::fluidRow(columna(4, caja("compras")), columna(4, caja("entradas")),
-        columna(4, tabla("origen", .titulo_caja("Proveedores y procedencia",
-                                                unique(c(.fuentes$proveedores, .fuentes$procedencia)))))),
+      # Dentro de un div, la caja conserva su altura y no se estira hasta la de las tablas
+      shiny::fluidRow(
+        columna(4, shiny::div(caja("compras")), shiny::div(class = "mt-3", tabla("ejecucion",
+          con_icono("bullseye", "Ejecución presupuestal", c("Presupuesto: valor estimado de compras, en kilos.",
+            "Cumplimiento: kilos comprados \u00f7 presupuesto.",
+            "Entre paréntesis, la variación frente al mismo periodo del año anterior.",
+            "La del cumplimiento va en puntos porcentuales (pp)."))))),
+        columna(3, shiny::div(caja("entradas"))),
+        columna(5,
+          tabla("proveedores", con_icono("users", "Indicadores de proveedores", c(
+            "Número de proveedores: los que entregaron café en el periodo.", .fuentes$proveedores))),
+          shiny::hr(class = "my-2"),
+          tabla("procedencia", con_icono("map-location-dot", "Indicadores de procedencia", c(
+            "Número de municipios: los de origen del café recibido en el periodo.", .fuentes$procedencia))),
+          .nota(paste("Entre paréntesis, la variación frente al mismo periodo del año anterior.",
+                      "Seleccione un valor para ver su detalle.")))),
       shiny::fluidRow(columna(6, caja("produccion")), columna(6, caja("despachos")), columna(6),
         columna(6, tabla("calidad", .titulo_caja("Calidad y oportunidad de los despachos",
           c(.fuentes$superiores, paste("Oportunidad logística:", .fuentes$oportunidad)))))),
@@ -257,10 +299,15 @@
 
     ## Detalles ----
     # Los que usan un solo periodo lo eligen dentro del detalle
-    corte <- shiny::reactive(.definir_periodo(mes(), !identical(input$corte, "Mensual")))
+    previo <- shiny::reactiveVal(FALSE)
+    corte <- shiny::reactive(.definir_periodo(if (previo()) periodo()$hasta_ant else mes(),
+                                              !identical(input$corte, "Mensual")))
     output$corte_titulo <- shiny::renderText(corte()$titulo)
-    por_corte <- function(ui, elegido) shiny::tagList(
-      shiny::div(class = "mb-2", .botones(session$ns("corte"), c("Acumulado", "Mensual"), elegido)), ui)
+    por_corte <- function(ui, elegido, anterior = FALSE) {
+      previo(anterior)
+      shiny::tagList(
+        shiny::div(class = "mb-2", .botones(session$ns("corte"), c("Acumulado", "Mensual"), elegido)), ui)
+    }
     titulo_corte <- function(...) {
       shiny::span(paste0("Detalle de ", ..., ", ", sucursal, ". "),
                   shiny::textOutput(session$ns("corte_titulo"), inline = TRUE))
@@ -285,9 +332,9 @@
       x <- compartidos[[clave]]
       universo <- shiny::reactiveVal(NULL)
       x[[3]](paste0("detalle_", clave), universo, corte)
-      list(titulo = function() titulo_corte(x[[1]]), contenido = function(elegido = "Acumulado") {
+      list(titulo = function() titulo_corte(x[[1]]), contenido = function(elegido = "Acumulado", ...) {
         universo(list(rubro = "TOTAL", sucursal = sucursal, apertura = sum(universo()$apertura, 1)))
-        por_corte(x[[2]](session$ns(paste0("detalle_", clave))), elegido)
+        por_corte(x[[2]](session$ns(paste0("detalle_", clave))), elegido, ...)
       })
     })
     propios <- setdiff(names(Filter(function(x) x$con_detalle, indicadores)), names(compartidos))
@@ -315,12 +362,12 @@
       tono <- x$color(actual)
       texto <- paste0(flecha, .texto_cambio(cambio, x$formato))
       shiny::tagList(
-        shiny::div(style = "font-size:12px;font-weight:600;color:#495057;", .corto_periodo(actual)),
+        shiny::div(style = "font-size:12px;font-weight:600;color:#495057;", .largo_periodo(actual)),
         shiny::div(style = sprintf("font-size:%spx;font-weight:700;line-height:1.3;", if (corte == "Mes") 22 else 18),
           .resaltar(.formatear(valor, x$formato), if (is.null(tono)) "#212529" else tono),
           if (is.finite(cambio)) shiny::tags$span(style = paste0("font-size:12px;margin-left:6px;color:",
             .color_cambio(cambio, x$bueno), ";"), texto)),
-        shiny::div(style = "font-size:12px;font-weight:400;color:#495057;", paste0(.corto_periodo(anterior), ": "),
+        shiny::div(style = "font-size:12px;font-weight:400;color:#495057;", paste0(.largo_periodo(anterior), ": "),
                    negativo(.formatear(previo, x$formato), previo)))
     }
     cajas <- setdiff(names(indicadores), "oportunidad")
@@ -340,16 +387,66 @@
 
     ## Tablas de indicadores: cada valor abre su detalle en el mes o en el acumulado ----
     elegido <- function(sel) if (startsWith(sel$col, "Mes")) "Mensual" else "Acumulado"
-    notas <- list(origen = NULL, calidad = c(paste("Meta de preparaciones superiores:", .porcentaje(meta_superiores)),
-                                             paste("Meta de oportunidad logística:", .porcentaje(.meta_oportunidad))))
+    notas <- c(paste("Meta de preparaciones superiores:", .porcentaje(meta_superiores)),
+               paste("Meta de oportunidad logística:", .porcentaje(.meta_oportunidad)),
+               "Seleccione un valor para ver su detalle.")
+    # El valor del año lleva al lado su variación; por eso la celda se arma aquí y no en TablaVancouverCeldas,
+    # que solo admite texto. Sin detalle, la celda no se puede seleccionar
+    comparada <- function(nombre, filas, rotulos, valores, abre) {
+      id <- paste0("tabla_", nombre)
+      evento <- session$ns(paste0(id, "_celda"))
+      columnas <- c("Mes", "Acum", "MesAnt", "AcumAnt")
+      celda <- function(valor, indice, columna) {
+        x <- valores()[[indice]]
+        contenido <- shiny::tagList(valor, if (!endsWith(columna, "Ant")) .variacion_celda(x[[columna]]$valor,
+          x[[paste0(columna, "Ant")]]$valor, x[[columna]]$formato, as.numeric(filas[[indice]][["bueno"]])))
+        if (is.na(filas[[indice]][4])) return(shiny::span(style = "white-space:nowrap;", contenido))
+        shiny::tags$button(type = "button", class = "btn btn-link crm-tabla-enlace",
+          style = "padding:0;font:inherit;color:inherit;white-space:nowrap;",
+          onclick = sprintf("Shiny.setInputValue('%s',{fila:%s,col:'%s'},{priority:'event'});", evento,
+                            indice, columna),
+          `aria-label` = paste(rotulos[indice], .titulos_periodos(periodo())[[columna]], valor), contenido)
+      }
+      estilo <- function(valor, indice, columna) {
+        x <- valores()[[indice]][[columna]]
+        historico <- endsWith(columna, "Ant")
+        list(color = if (!is.null(x$color) && is.finite(x$valor)) x$color else if (historico) "#6C757D",
+             fontWeight = if (!historico) "bold", background = if (historico) "#F1F3F5")
+      }
+      base <- function(datos, ...) {
+        tabla <- .tabla_base(datos, ..., column_padding = 4)
+        # Las dos del mismo costado llevan las columnas alineadas; la de compras se ajusta a su contenido
+        if (nombre == "ejecucion") return(tabla)
+        gt::cols_width(tabla, Concepto ~ gt::pct(34), c(Mes, Acum) ~ gt::pct(18), gt::everything() ~ gt::pct(15))
+      }
+      racafeModulos::TablaVancouver(id, data = shiny::reactive({
+        textos <- lapply(valores(), function(x) lapply(x, function(y) .formatear(y$valor, y$formato)))
+        cbind(Concepto = rotulos, do.call(rbind, lapply(textos, as.data.frame)))
+      }), col_specs = sapply(columnas, function(x) list(cell = celda, style = estilo), simplify = FALSE),
+        etiquetas_fn = function(x) {
+          titulos <- .titulos_periodos(periodo())
+          as.list(c(Concepto = "Indicador", stats::setNames(sub("^(\\w+) ", "\\1. ", titulos), names(titulos)))[x])
+        }, tabla_fn = base, sortable = FALSE, searchable = FALSE, descargable = FALSE)
+      shiny::observeEvent(input[[paste0(id, "_celda")]], {
+        sel <- input[[paste0(id, "_celda")]]
+        shiny::req(is.list(sel), sel$fila %in% seq_along(filas), sel$col %in% columnas, !is.na(filas[[sel$fila]][4]))
+        detalle <- abre(list(id = rotulos[sel$fila]))
+        shiny::showModal(racafeForms::racafeModalDetail(title = detalle$titulo(),
+          detalle$contenido(elegido(sel), endsWith(sel$col, "Ant")), size = "ventana", easy_close = TRUE,
+          footer = racafeForms::racafeModalFooter()))
+      })
+    }
     lapply(names(.tablas_trilladora), function(nombre) {
       filas <- .tablas_trilladora[[nombre]]
       rotulos <- vapply(filas, `[[`, "", 3)
       # Una lista por indicador con sus cuatro periodos
       valores <- shiny::reactive(lapply(filas, function(x) lapply(periodos(), function(p) {
-        Find(function(y) y$concepto == x[2], .filas_sucursal(.tablas_consolidado[[x[1]]], p, sucursal))
+        y <- Find(function(y) y$concepto == x[2], .filas_sucursal(.tablas_consolidado[[x[1]]], p, sucursal))
+        if (nombre == "ejecucion" && !.con_presupuesto(sucursal, p)) y$valor <- NA_real_
+        y
       })))
       abre <- function(sel) detalles[[filas[[match(sel$id, rotulos)]][4]]]
+      if ("bueno" %in% names(filas[[1]])) return(comparada(nombre, filas, rotulos, valores, abre))
       estilo <- function(valor, indice, columna) {
         color <- valores()[[indice]][[columna]]$color
         list(color = color, fontWeight = if (!is.null(color)) "bold",
@@ -361,7 +458,7 @@
       }), col_specs = sapply(c("Mes", "Acum", "MesAnt", "AcumAnt"), function(x) list(style = estilo), simplify = FALSE),
         datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = .tabla_base,
           etiquetas_fn = function(x) as.list(c(Concepto = " ", .titulos_periodos(periodo()))[x])),
-        footer = c(notas[[nombre]], "Seleccione un valor para ver su detalle."),
+        footer = notas,
         modal_titulo_fn = function(sel) abre(sel)$titulo(),
         modal_contenido_fn = function(sel) abre(sel)$contenido(elegido(sel)))
     })
