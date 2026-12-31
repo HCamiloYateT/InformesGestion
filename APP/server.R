@@ -15,14 +15,21 @@ function(input, output, session) {
   # Filtros comunes y vistas ----
   if (.hay_datos) {
     mes <- shiny::reactive(racafeCore::PrimerDia(as.Date(shiny::req(input$FT_Mes))))
-    if ("consolidado" %in% names(secciones)) .consolidado_server("consolidado", mes)
 
-    # Descarga de la vista abierta; Admin no tiene ----
+    # Vista abierta; Admin no cuenta. El server de cada una se crea la primera vez que se abre ----
     vista <- shiny::reactive({
       id <- input$menu_principal
       if (!length(id) || !nzchar(id)) id <- names(secciones)[1]
       if (id %in% intersect(names(secciones), names(.secciones))) id
     })
+    creadas <- character()
+    shiny::observeEvent(vista(), {
+      if (vista() %in% c(creadas, "arenales")) return()
+      creadas <<- c(creadas, vista())
+      .consolidado_server(vista(), mes)
+    })
+
+    # Descarga de la vista abierta ----
     shiny::observe(racafeForms::racafeToggle("BTN_Descargar", !is.null(vista())))
     output$BTN_Descargar <- shiny::downloadHandler(
       filename = function() {

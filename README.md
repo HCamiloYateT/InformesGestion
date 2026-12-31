@@ -13,13 +13,18 @@ La sección Admin solo aparece para los administradores: el grupo Analítica y l
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
 La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, que genera `DataPrep.R`; Git lo excluye.
-Hoy muestra datos el Consolidado. El mes se elige en el encabezado; en la vista se cambia entre
-acumulado o mensual y sucursal o total.
+Muestran datos el Consolidado y las trilladoras; Arenales está pendiente. El mes se elige en el encabezado; en la vista
+se cambia entre acumulado o mensual y, en el Consolidado, sucursal o total.
 
-## Detalles del Consolidado
+Las trilladoras usan la misma vista del Consolidado (`.consolidado_ui()` y `.consolidado_server()`), con el año de
+análisis, el mismo periodo del anterior y su variación. El server de cada vista se crea la primera vez que se abre y
+sus detalles solo leen su sucursal. Además muestran la utilidad de sus puntos de compra
+(`.tablas_puntos()`) y las existencias, el café sin negociar y las ofertas del último cierre (`.tablas_cierre`).
 
-Los valores de proveedores, procedencia, preparaciones superiores, costos fijos y utilidad neta abren el detalle de su
-columna, en el periodo de la vista. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
+## Detalles
+
+Los valores de proveedores, procedencia, preparaciones superiores, costos fijos, puntos de compra y utilidad neta abren
+el detalle de su columna, en el periodo de la vista. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
 descarga a la derecha y contenido. Los archivos quedan en pesos.
 
 - **Kilos por origen:** siempre son los de `RESDIA`, que no guarda proveedor ni municipio. `DataPrep.R` los reparte por
@@ -30,7 +35,8 @@ descarga a la derecha y contenido. Los archivos quedan en pesos.
   taparían a otro aparecen al acercar el mapa.
 - **Preparaciones superiores:** se abre por nombre comercial, marca, preparación con su defecto y lote.
   Lo que no está marcado en `MaestroSuperiores.xlsx` no cuenta como superior.
-- **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo desde el 101%.
+- **Costos fijos:** la proyección repite el mes de análisis en los que faltan del año. Pasa a rojo por encima del 101%.
+- **Puntos de compra:** el mismo detalle de costos fijos (`.costos_server()`), por punto y sin presupuesto.
 - **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
 
@@ -38,7 +44,8 @@ La ayuda de cada sección está en `.fuentes` (`consolidado.R`): dice qué signi
 tablas. Las secciones que no están ahí no llevan ayuda.
 
 El dinero va en miles de $COP; solo el costo de movilización por saco va en pesos. Las metas de superiores, KW y
-movilización salen de los datos; la de rechazos es `.meta_rechazos` (`consolidado.R`). Reclamos no tiene meta.
+movilización salen de los datos; las de rechazos y oportunidad
+logística son `.meta_rechazos` y `.meta_oportunidad` (`consolidado.R`). Reclamos no tiene meta.
 Una meta igual para todas las trilladoras va en la nota de la tabla; si cambia entre ellas, en una fila.
 
 ## Descarga en Excel

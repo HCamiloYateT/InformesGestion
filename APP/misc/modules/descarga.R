@@ -49,11 +49,8 @@
 ## Los mismos de la vista: una fila por rótulo de la plantilla y una columna por trilladora y total
 .valores_trilladoras <- function(periodo, tablas = names(.destinos)) {
   leer <- function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
-  oportunidad <- function(leer, periodo) {
-    list(.fila("OPORTUNIDAD LOGÍSTICA", .directo(.del_periodo(oportunidad_logistica, periodo), "Valor")))
-  }
   valores <- lapply(tablas, function(tabla) {
-    filas <- c(.tablas_consolidado, oportunidad = oportunidad)[[tabla]](leer, periodo)
+    filas <- .tablas_consolidado[[tabla]](leer, periodo)
     concepto <- vapply(filas, `[[`, "", "concepto")
     destino <- .destinos[[tabla]]
     rotulo <- ifelse(concepto %in% names(destino), destino[concepto], concepto)
