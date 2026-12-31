@@ -230,7 +230,7 @@ if (!all(c("COMPRAS", "ENTRADAS") %in% res_diario$TMoDes)) stop("RESDIA sin comp
 ## Compras de pergamino por calidad
 compras <- res_diario %>%
   filter(TMoDes == "COMPRAS", Sucursal != "ARENALES") %>%
-  group_by(Sucursal, Fecha, Calidad) %>%
+  group_by(Sucursal, Fecha, Pergamino, Calidad) %>%
   summarise(Kilos = sum(KilosCompra, na.rm = TRUE), .groups = "drop")
 
 ## Presupuesto de compras
@@ -241,7 +241,7 @@ ppto_compras <- .leer_analitica("ANPPTOCOMPRAS") %>%
 ## Entradas de pergamino por calidad
 entradas <- res_diario %>%
   filter(TMoDes == "ENTRADAS", Sucursal != "ARENALES") %>%
-  group_by(Sucursal, Fecha, Calidad) %>%
+  group_by(Sucursal, Fecha, Pergamino, Calidad) %>%
   summarise(Kilos = sum(KilosEntrada, na.rm = TRUE), .groups = "drop")
 
 ## Municipios
@@ -710,13 +710,17 @@ costos_puntos <- cont_trilladoras %>%
   group_by(Sucursal, Fecha, PuntoCompra, Grupo, Subgrupo) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
 
-## Ingresos de cada punto: sus sacos de 70 kg con la mezcla de producción y el costo estándar de la trilladora
-mezcla <- produccion %>%
+## Mezcla de producción de cada mes con el costo estándar de sus productos
+mezcla_puntos <- produccion %>%
   group_by(Sucursal, Fecha) %>%
   mutate(Parte = Valor / sum(Valor), Anho = year(Fecha)) %>%
   ungroup() %>%
   inner_join(costo_estandar, by = c("Anho", "Sucursal", "Item" = "Producto"), relationship = "many-to-one") %>%
-  filter(is.finite(Parte)) %>%
+  filter(is.finite(Parte), Sucursal %in% entradas_puntos$Sucursal) %>%
+  select(Sucursal, Fecha, Item, Parte, CostoEstandar)
+
+## Ingresos de cada punto: sus sacos de 70 kg con la mezcla de producción y el costo estándar de la trilladora
+mezcla <- mezcla_puntos %>%
   group_by(Sucursal, Fecha) %>%
   summarise(ConCosto = sum(Parte), CostoSaco = sum(Parte * CostoEstandar, na.rm = TRUE), .groups = "drop")
 
@@ -1028,7 +1032,8 @@ ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
 save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, score_mensual,
      produccion, despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica,
      metas_despachos, meta_superiores, ingresos, costos_fijos, costos_variables, movimientos_costos, entradas_puntos,
-     costos_puntos, ingresos_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales,
+     costos_puntos, ingresos_puntos, mezcla_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales,
+     despachos_arenales,
      facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
      cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
 Sys.chmod(ruta_temporal, "0664")

@@ -8,11 +8,12 @@
            (rubro == "TOTAL" | .sin_clasificar(costos$Grupo) == rubro), ]
 }
 
-## Subgrupos de un rubro en pesos, con el total de última fila. La proyección repite el mes en los que faltan del año
-.detalle_costos_fijos <- function(periodo, rubro, sucursal, costos = costos_fijos) {
+## Subgrupos de un rubro en pesos, o los rubros con nivel = "Grupo", y el total de última fila.
+## La proyección repite el mes en los que faltan del año
+.detalle_costos_fijos <- function(periodo, rubro, sucursal, costos = costos_fijos, nivel = "Subgrupo") {
   datos <- .del_rubro(costos, rubro, sucursal)
   if (!"Presupuesto" %in% names(datos)) datos$Presupuesto <- rep(0, nrow(datos))
-  datos$Subgrupo <- .sin_clasificar(datos$Subgrupo)
+  datos$Subgrupo <- .sin_clasificar(datos[[nivel]])
   anual <- .definir_periodo(periodo$mes, TRUE)
   datos <- datos[datos$Fecha >= anual$desde_ant & datos$Fecha <= anual$hasta, ]
   if (!nrow(datos)) return(NULL)
@@ -78,7 +79,7 @@
 
 .cajas_puntos <- list(ejecutado = c("Costo ejecutado", "coins"), proyectado = c("Proyección del año", "chart-line"),
                       puntos = c("Puntos de compra", "location-dot"),
-                      subgrupos = c("Subgrupos con costo", "layer-group"))
+                      subgrupos = c("Mayor costo", "layer-group"))
 
 ## Explica la proyección; el presupuesto solo existe en los costos fijos
 .metodologia_costos <- function(con_ppto) {
@@ -93,12 +94,17 @@
     "En diciembre no se proyecta: es lo ejecutado.")
 }
 
-.costos_ui <- function(id, con_ppto) {
+## Con `rubros` se elige el rubro en el detalle: sin elegir compara los rubros y al elegir uno, sus subgrupos
+.costos_ui <- function(id, con_ppto, rubros = NULL) {
   ns <- shiny::NS(id)
+  lista <- if (length(rubros)) htmltools::tagAppendAttributes(class = "mb-0", racafeForms::racafeInputSelect(
+    "rubro", NULL, choices = c("Todos los rubros" = "", stats::setNames(rubros, rubros)), selected = "",
+    uppercase = FALSE, width = "300px", ns = ns))
   .detalle_ui(ns, if (con_ppto) .cajas_costos else .cajas_puntos, metodologia = .metodologia_costos(con_ppto),
-    shiny::tagList(.buscador(ns, "Buscar subgrupo"), .botones(ns("ejecucion"), c("Todos", "Con ejecución"))),
+    shiny::tagList(lista, .buscador(ns, if (length(rubros)) "Buscar" else "Buscar subgrupo"),
+                   .botones(ns("ejecucion"), c("Todos", "Con ejecución"))),
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
-      shiny::tabPanel("Detalle por subgrupo", value = "detalle",
+      shiny::tabPanel(if (length(rubros)) "Detalle" else "Detalle por subgrupo", value = "detalle",
         shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("tabla")))),
       shiny::tabPanel("Composición", value = "composicion",
         plotly::plotlyOutput(ns("composicion"), height = "auto"), shiny::uiOutput(ns("composicion_nota"))),
@@ -106,7 +112,7 @@
         plotly::plotlyOutput(ns("cumplimiento"), height = "auto"), shiny::uiOutput(ns("cumplimiento_nota")))
       else shiny::tabPanel("Puntos de compra", value = "puntos",
         plotly::plotlyOutput(ns("puntos_grafica"), height = "auto"),
-        .nota("Participación sobre el total del rubro. La búsqueda elige los subgrupos que se suman."))))
+        .nota("Participación sobre el total del rubro. La búsqueda elige los costos que se suman."))))
 }
 .costos_fijos_ui <- function(id) .costos_ui(id, TRUE)
 .puntos_compra_ui <- function(id) .costos_ui(id, FALSE)
@@ -115,12 +121,17 @@
 .costos_fijos_server <- function(id, universo, periodo) .costos_server(id, universo, periodo, costos_fijos)
 .puntos_compra_server <- function(id, universo, periodo) .costos_server(id, universo, periodo, costos_puntos)
 
-.costos_server <- function(id, universo, periodo, costos) {
+.costos_server <- function(id, universo, periodo, costos, por_rubro = FALSE) {
   con_ppto <- "Presupuesto" %in% names(costos)
   shiny::moduleServer(id, function(input, output, session) {
+    rubro <- shiny::reactive({
+      elegido <- if (por_rubro) .texto(input$rubro) else ""
+      if (nzchar(elegido)) elegido else shiny::req(universo())$rubro
+    })
+    nivel <- shiny::reactive(if (por_rubro && rubro() == "TOTAL") "Grupo" else "Subgrupo")
+    plural <- shiny::reactive(if (nivel() == "Grupo") "rubros" else "subgrupos")
     detalle <- shiny::reactive({
-      elegido <- shiny::req(universo())
-      .detalle_costos_fijos(periodo(), elegido$rubro, elegido$sucursal, costos)
+      .detalle_costos_fijos(periodo(), rubro(), shiny::req(universo())$sucursal, costos, nivel())
     })
     corte <- shiny::reactive(.corte_costos(shiny::req(detalle()), periodo()$acumulado))
     total <- shiny::reactive(corte()[corte()$Subgrupo == "TOTAL", ])
@@ -138,8 +149,8 @@
     ## Costo por punto de compra del rubro, en el periodo
     puntos <- shiny::reactive({
       elegido <- shiny::req(universo())
-      x <- .en_periodo(.del_rubro(costos, elegido$rubro, elegido$sucursal), periodo()$desde, periodo()$hasta)
-      x$Subgrupo <- .sin_clasificar(x$Subgrupo)
+      x <- .en_periodo(.del_rubro(costos, rubro(), elegido$sucursal), periodo()$desde, periodo()$hasta)
+      x$Subgrupo <- .sin_clasificar(x[[nivel()]])
       as.data.frame(x[x$Valor != 0, ])
     })
     ## De mayor a menor, con su participación en el rubro
@@ -160,7 +171,10 @@
       if (!con_ppto) return(list(ejecutado = .formatear(x$Valor, "miles"),
         proyectado = .formatear(utils::tail(detalle()$Proy, 1), "miles"),
         puntos = .formatear(nrow(por_punto(puntos())), "coma"),
-        subgrupos = .formatear(sum(corte()$Valor != 0 & corte()$Subgrupo != "TOTAL"), "coma")))
+        subgrupos = {
+          subgrupo <- corte()[corte()$Subgrupo != "TOTAL", ]
+          .formatear(if (any(subgrupo$Valor != 0)) max(subgrupo$Valor) else 0, "miles")
+        }))
       list(ejecutado = .formatear(x$Valor, "miles"), presupuesto = .formatear(x$Presupuesto, "miles"),
            saldo = .formatear(x$Presupuesto - x$Valor, "miles"),
            ejecucion = .resaltar(.porcentaje(x$Cumplimiento), .color_ejecucion(x$Cumplimiento)))
@@ -172,7 +186,8 @@
         subgrupo <- corte()[corte()$Subgrupo != "TOTAL" & corte()$Valor != 0, ]
         return(list(ejecutado = .nota_anterior(x$Valor, x$Anterior, periodo(), "miles"),
           proyectado = paste("Ejecutado del año:", .formatear(anual$Acum, "miles")),
-          puntos = mayor(punto$PuntoCompra, punto$Valor), subgrupos = mayor(subgrupo$Subgrupo, subgrupo$Valor)))
+          puntos = mayor(punto$PuntoCompra, punto$Valor),
+           subgrupos = sub("Mayor: ", "", mayor(subgrupo$Subgrupo, subgrupo$Valor))))
       }
       list(ejecutado = .nota_anterior(x$Valor, x$Anterior, periodo(), "miles"),
            presupuesto = paste("Anual:", .formatear(anual$PptoAnual, "miles")),
@@ -196,10 +211,14 @@
       .especificar(NULL, tipo, align = if (x == "Subgrupo") "left" else "right", style = estilo)
     }, simplify = FALSE)
     racafeModulos::TablaVancouver("tabla", data = shiny::reactive(visibles()[columnas]), col_specs = especificaciones,
-      etiquetas_fn = function(x) as.list(.titulos_costos(periodo(), con_ppto)[x]), id_col = "Subgrupo", searchable = FALSE,
-      descargable = FALSE, page_size = 500, tabla_fn = function(...) .tabla_base(..., min_width = "1000px"),
-      footer = shiny::reactive(sprintf("Se muestran %s de %s subgrupos; el total los incluye todos.",
-                                       sum(filtradas()), nrow(detalle()) - 1)))
+      etiquetas_fn = function(x) {
+        titulos <- .titulos_costos(periodo(), con_ppto)
+        titulos[["Subgrupo"]] <- if (nivel() == "Grupo") "Rubro" else "Subgrupo"
+        as.list(titulos[x])
+      }, id_col = "Subgrupo", searchable = FALSE, descargable = FALSE, page_size = 500,
+      tabla_fn = function(...) .tabla_base(..., min_width = "1000px"),
+      footer = shiny::reactive(sprintf("Se muestran %s de %s %s; el total los incluye todos.",
+                                       sum(filtradas()), nrow(detalle()) - 1, plural())))
 
     ## Composición: participación de cada subgrupo en el total; con total cero, sus valores
     participacion <- function(nombres, valores) {
@@ -221,7 +240,7 @@
       participacion(x$PuntoCompra, x$Valor)
     })
     output$composicion_nota <- racafeShiny::racafeRenderUI({
-      notas <- c("Participación sobre el total del rubro. No se grafican los subgrupos sin ejecución.",
+      notas <- c("Participación sobre el total del rubro. No se grafica lo que no tiene ejecución.",
         if (total()$Valor <= 0) "El total no es positivo: la participación no aplica y se muestran los valores.",
         if (any(subgrupos()$Valor < 0)) "Los reversos contables van a la izquierda de cero.")
       .nota(notas)
@@ -230,7 +249,7 @@
     ## Cumplimiento: solo se grafica lo que tiene presupuesto; el resto se informa
     output$cumplimiento <- racafeShiny::racafeRenderPlotly({
       x <- subgrupos()[is.finite(subgrupos()$Cumplimiento), ]
-      shiny::validate(shiny::need(nrow(x), "Ningún subgrupo tiene presupuesto en el periodo."))
+      shiny::validate(shiny::need(nrow(x), "No hay presupuesto en el periodo."))
       x <- x[order(-x$Cumplimiento), ]
       grafica <- .barras(x$Subgrupo, x$Cumplimiento, .porcentaje(x$Cumplimiento),
         sprintf("%s<br>Ejecutado: %s<br>Presupuesto: %s<br>Diferencia: %s<br>Cumplimiento: %s", x$Subgrupo,
@@ -254,18 +273,19 @@
       content = function(file) {
         titulos <- .titulos_costos(periodo(), con_ppto)
         es_cumplimiento <- startsWith(names(titulos), "Cump")
+        titulos[["Subgrupo"]] <- if (nivel() == "Grupo") "Rubro" else "Subgrupo"
         titulos[-1] <- paste(titulos, ifelse(es_cumplimiento, "(%)", "($COP)"))[-1]
         hojas <- list(Subgrupos = stats::setNames(visibles()[names(titulos)], titulos))
         if (!con_ppto) {
           x <- puntos()[puntos()$Subgrupo %in% subgrupos()$Subgrupo, ]
-          columnas <- c(Sucursal = "Sucursal", PuntoCompra = "Punto de compra", Subgrupo = "Subgrupo",
+          columnas <- c(Sucursal = "Sucursal", PuntoCompra = "Punto de compra", Subgrupo = titulos[["Subgrupo"]],
                         Valor = "Valor ($COP)")
           if (nrow(x)) x <- stats::aggregate(x["Valor"], x[names(columnas)[1:3]], sum)
           hojas$Puntos <- stats::setNames(x[names(columnas)], columnas)
         }
-        .guardar_excel(c(hojas, list(Nota = .nota_excel(periodo(), universo()$sucursal, paste("Rubro:", universo()$rubro),
-            paste("Subgrupos:", input$ejecucion), paste("Búsqueda:", .texto(buscar())),
-            "El total incluye todos los subgrupos.",
+        .guardar_excel(c(hojas, list(Nota = .nota_excel(periodo(), universo()$sucursal, paste("Rubro:", rubro()),
+            paste("Filtro:", input$ejecucion), paste("Búsqueda:", .texto(buscar())),
+            paste("El total incluye todos los", plural()),
             .metodologia_costos(con_ppto)))), file)
       })
   })

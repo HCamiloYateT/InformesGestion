@@ -26,7 +26,8 @@ function(input, output, session) {
     shiny::observeEvent(vista(), {
       if (vista() %in% c(creadas, "arenales")) return()
       creadas <<- c(creadas, vista())
-      .consolidado_server(vista(), mes)
+      servidor <- if (vista() == "consolidado") .consolidado_server else .trilladora_server
+      servidor(vista(), mes)
     })
 
     # Descarga de la vista abierta ----

@@ -105,8 +105,9 @@
           format(Sys.time(), "%Y%m%d_%H%M%S"))
 }
 
-## Libro con una tabla por hoja; los porcentajes quedan como números
-.guardar_excel <- function(hojas, archivo) {
+## Libro con una tabla por hoja; los porcentajes quedan como números.
+## Las hojas de `decimales` mezclan unidades: los valores menores de mil llevan dos decimales
+.guardar_excel <- function(hojas, archivo, decimales = character()) {
   wb <- openxlsx2::wb_workbook()
   for (hoja in names(hojas)) {
     datos <- hojas[[hoja]]
@@ -114,7 +115,8 @@
     wb$add_font(hoja, openxlsx2::wb_dims(rows = 1, cols = seq_along(datos)), bold = TRUE)
     for (columna in names(datos)[vapply(datos, is.numeric, NA)]) {
       if (nrow(datos)) wb$add_numfmt(hoja, openxlsx2::wb_dims(x = datos, cols = columna, select = "data"),
-                                     if (grepl("%", columna)) "0.00%" else "#,##0")
+                                     if (grepl("%", columna)) "0.00%" else
+                                       if (hoja %in% decimales) "[<1000]#,##0.00;#,##0" else "#,##0")
     }
     wb$set_col_widths(hoja, seq_along(datos), widths = "auto")
   }
