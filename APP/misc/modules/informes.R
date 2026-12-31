@@ -4,7 +4,8 @@
   if (!length(id) || !nzchar(id)) id <- names(secciones)[1]
   if (!id %in% names(secciones)) return(shiny::p("Informe no autorizado."))
   if (id %in% names(.secciones_admin)) return(.admin_ui(id))
-  if (id != "arenales" && .hay_datos) return(if (id == "consolidado") .consolidado_ui(id) else .trilladora_ui(id))
+  if (.hay_datos) return(switch(id, consolidado = .consolidado_ui(id), arenales = .arenales_ui(id),
+                                .trilladora_ui(id)))
 
   cobertura <- if (id == "consolidado") "Todas las sucursales" else secciones[[id]]
   shiny::tags$main(class = "template-main",

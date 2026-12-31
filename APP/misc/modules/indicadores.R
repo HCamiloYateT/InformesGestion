@@ -262,7 +262,7 @@
   .detalle_ui(ns, .cajas_indicador(indicador), NULL, metodologia = indicador$metodologia,
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       if (!is.null(indicador$calidades)) shiny::tabPanel("Calidades", value = "calidades",
-        shiny::div(class = "mt-3", tabla("calidades")),
+        .boton_plegar(ns), tabla("calidades"),
         plotly::plotlyOutput(ns("grafica_calidades"), height = "300px")),
       if (!is.null(indicador$desglose)) shiny::tabPanel("Composición", value = "desglose",
         shiny::fluidRow(class = "mt-3", shiny::column(12, class = "col-lg-7", shiny::uiOutput(ns("desglose"))),
@@ -274,6 +274,69 @@
       shiny::tabPanel("Mes a mes", value = "meses", lapply(seq_along(indicador$partes), function(i) {
         .meses_ui(ns(paste0("meses", i)), names(indicador$partes)[i])
       }))))
+}
+
+# Cajas de la vista ----
+## Un indicador con su detalle: el mes arriba y el acumulado debajo, cada uno con el del año anterior
+.caja_indicador_ui <- function(ns, clave, x, ayuda = x$metodologia) {
+  racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, ayuda),
+    mostrar_boton = x$con_detalle, label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
+    tooltip = paste("Ver detalle de", x$titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_acumulado"))),
+    footer = shiny::uiOutput(ns(paste0(clave, "_notas"))))
+}
+
+.bloque_indicador <- function(x, q, corte) {
+  negativo <- function(texto, valor) if (is.finite(valor) && valor < 0) .resaltar(texto, "#C0392B") else texto
+  actual <- q[[corte]]
+  anterior <- q[[paste0(corte, "Ant")]]
+  valor <- x$valor(actual)
+  previo <- x$valor(anterior)
+  cambio <- .cambio(valor, previo, x$formato)
+  flecha <- if (is.finite(cambio) && cambio != 0) if (cambio > 0) "\u25b2 " else "\u25bc "
+  tono <- x$color(actual)
+  texto <- paste0(flecha, .texto_cambio(cambio, x$formato))
+  shiny::tagList(
+    shiny::div(style = "font-size:12px;font-weight:600;color:#495057;", .largo_periodo(actual)),
+    shiny::div(style = sprintf("font-size:%spx;font-weight:700;line-height:1.3;", if (corte == "Mes") 22 else 18),
+      .resaltar(.formatear(valor, x$formato), if (is.null(tono)) "#212529" else tono),
+      if (is.finite(cambio)) shiny::tags$span(style = paste0("font-size:12px;margin-left:6px;color:",
+        .color_cambio(cambio, x$bueno), ";"), texto)),
+    shiny::div(style = "font-size:12px;font-weight:400;color:#495057;", paste0(.largo_periodo(anterior), ": "),
+               negativo(.formatear(previo, x$formato), previo)))
+}
+
+.caja_indicador_server <- function(clave, x, periodos, detalle) {
+  output <- shiny::getDefaultReactiveDomain()$output
+  control <- racafeModulos::cajaValor_server(clave, shiny::reactive(clave), formato = "coma",
+                                             formatear = function(...) .bloque_indicador(x, periodos(), "Mes"))
+  output[[paste0(clave, "_acumulado")]] <- racafeShiny::racafeRenderUI(.bloque_indicador(x, periodos(), "Acum"))
+  output[[paste0(clave, "_notas")]] <- racafeShiny::racafeRenderUI(
+    if (!is.null(x$notas)) lapply(x$notas(periodos()), shiny::div))
+  if (x$con_detalle) shiny::observeEvent(control$click_detalle(), .abrir_detalle(detalle), ignoreInit = TRUE)
+}
+
+## Título y contenido del detalle de un indicador; el contenido avisa a su server que se abrió.
+## `previo` es un reactiveVal que dice si se abre en el año anterior
+.detalle_indicador <- function(clave, x, sucursal, periodo, previo) {
+  ns <- shiny::getDefaultReactiveDomain()$ns
+  id <- paste0("detalle_", clave)
+  apertura <- shiny::reactiveVal(0)
+  .indicador_server(id, x, sucursal, periodo, apertura)
+  nombre <- paste0(tolower(substr(x$titulo, 1, 1)), substring(x$titulo, 2),
+                   if (x$unidad == "Miles de $COP" && !grepl("$COP", x$titulo, fixed = TRUE)) " (miles de $COP)")
+  list(titulo = function() .titulo_detalle(nombre, periodo(), sucursal),
+       contenido = function(elegido, anterior = FALSE) {
+         previo(anterior)
+         apertura(apertura() + 1)
+         .indicador_ui(ns(id), x)
+       })
+}
+
+.abrir_detalle <- function(detalle, ...) {
+  # El contenido fija el año del detalle y el título lo usa: va primero
+  contenido <- detalle$contenido(...)
+  shiny::showModal(racafeForms::racafeModalDetail(title = detalle$titulo(), contenido, size = "ventana",
+    easy_close = TRUE, footer = racafeForms::racafeModalFooter()))
 }
 
 # Server ----
@@ -304,6 +367,7 @@
     if (!is.null(indicador$calidades)) {
       abiertos <- shiny::reactiveVal(character())
       shiny::observeEvent(apertura(), abiertos(character()))
+      .plegar_server(abiertos, function() unique(calidades()$Grupo))
       calidades <- shiny::reactive(.por_calidad(indicador$calidades, periodo(), sucursal))
       cortes <- c("Mes", "MesAnt", "Acum", "AcumAnt")
       arbol <- shiny::reactive({

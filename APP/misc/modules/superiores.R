@@ -54,7 +54,7 @@
     shiny::tagList(.buscador(ns, "Buscar nombre, marca o lote"),
                    .botones(ns("tipo"), c("Todas", "Superior", "Estándar", "Sin marcar"))),
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
-      shiny::tabPanel("Lotes", value = "lotes", shiny::div(class = "mt-3", .tabla_ui(ns("tabla"), larga = TRUE))),
+      shiny::tabPanel("Lotes", value = "lotes", .boton_plegar(ns), .tabla_ui(ns("tabla"), larga = TRUE)),
       shiny::tabPanel("Mes a mes", value = "meses", .meses_ui(ns("meses")),
         .nota("Porcentaje de superiores sobre los despachos sin consumos.",
               "La búsqueda y el tipo no lo cambian."))))
@@ -107,6 +107,7 @@
       directo <- nzchar(.texto(buscar())) && nrow(datos) <= 100
       abiertos(if (directo) unique(unlist(lapply(1:3, .ruta_superiores, datos = datos))) else character())
     })
+    .plegar_server(abiertos, function() unique(unlist(lapply(1:3, .ruta_superiores, datos = visibles()))))
     filas <- shiny::reactive({
       datos <- visibles()
       if (!nrow(datos)) return(data.frame(Id = character(), Nivel = integer(), Concepto = character()))

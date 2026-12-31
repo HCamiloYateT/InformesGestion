@@ -145,9 +145,10 @@
     shiny::tagList(.botones(ns("calidad"), .calidades), .selector_pareto(ns("pareto"))),
     shiny::fluidRow(
       shiny::column(12, class = "col-lg-6 mb-3", leaflet::leafletOutput(ns("mapa"), height = "480px")),
-      shiny::column(12, class = "col-lg-6",
+      shiny::column(12, class = "col-lg-6", .boton_plegar(ns),
         .tabla_ui(ns("tabla"), larga = TRUE,
-          footer = "Seleccione un municipio para ubicarlo en el mapa y un departamento para ocultar los suyos."))))
+          footer = c("Seleccione un municipio para ubicarlo en el mapa.",
+                     "Seleccione un departamento para mostrar u ocultar los suyos.")))))
 }
 
 ## Texto de un municipio en el mapa
@@ -221,6 +222,7 @@
 .procedencia_server <- function(id, universo, periodo) {
   shiny::moduleServer(id, function(input, output, session) {
     abiertos <- shiny::reactiveVal(character())
+    .plegar_server(abiertos, function() as.character(departamentos_visibles()$Departamento))
     seleccion <- shiny::reactiveVal("")
     calidad <- shiny::reactive(.texto(input$calidad))
     detalle <- shiny::reactive(.detalle_procedencia(periodo(), shiny::req(universo())$sucursal, calidad()))
@@ -234,9 +236,9 @@
     elegir <- function(origen) seleccion(if (identical(origen, seleccion())) "" else origen)
     elegido <- shiny::reactive(visibles()[visibles()$Origen %in% seleccion(), ])
 
-    ## Cada apertura y cada calidad empiezan con la tabla completa y sin municipio elegido
+    ## Cada apertura y cada calidad empiezan con los departamentos contraídos y sin municipio elegido
     shiny::observeEvent(list(universo(), calidad()), {
-      abiertos(as.character(detalle()$departamentos$Departamento))
+      abiertos(character())
       seleccion("")
     })
     shiny::observeEvent(input$pareto, {
