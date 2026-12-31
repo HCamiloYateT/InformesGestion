@@ -72,18 +72,19 @@
       tipo <- function(x) sum(detalle()$Sacos[detalle()$Tipo == x])
       list(total = sum(detalle()$Sacos), superiores = tipo("Superior"), sin_marca = tipo("Sin marcar"))
     })
+    meta <- shiny::reactive(.metas_porcentuales$superiores(periodo()))
     parte <- shiny::reactive(.dividir(sacos()$superiores, sacos()$total))
 
     .cajas_server(names(.cajas_superiores), shiny::reactive({
       if (is.null(detalle())) return(NULL)
       c(lapply(sacos(), .formatear, "coma"),
-        list(parte = .resaltar(.porcentaje(parte()), .color_meta(parte(), meta_superiores))))
+        list(parte = .resaltar(.porcentaje(parte()), .color_meta(parte(), meta()))))
     }), shiny::reactive({
       anterior <- function(columna) .anterior(despachos_superiores, periodo(), universo()$sucursal, columna)
       list(total = .nota_anterior(sacos()$total, anterior("Total"), periodo()),
            superiores = .nota_anterior(sacos()$superiores, anterior("Superiores"), periodo()),
-           parte = paste0("Meta: ", .porcentaje(meta_superiores), ". ", periodo()$anho_ant, ": ",
-                          .porcentaje(.dividir(anterior("Superiores"), anterior("Total")))),
+           parte = paste0("Meta: ", if (is.na(meta())) "sin registro" else .porcentaje(meta()), ". ",
+                          periodo()$anho_ant, ": ", .porcentaje(.dividir(anterior("Superiores"), anterior("Total")))),
            sin_marca = "No cuentan como superiores")
     }))
 

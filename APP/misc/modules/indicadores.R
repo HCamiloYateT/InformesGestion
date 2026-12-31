@@ -139,7 +139,9 @@
   ayuda <- function(nombre, valor) {
     paste0(datos$Mes, "<br>", nombre, ": <b>", .formatear(valor, indicador$formato), "</b>")
   }
+  # Una serie sin ningún dato, como el año anterior al primero cargado, no se dibuja
   linea <- function(grafica, valor, nombre, color, tipo = "solid") {
+    if (!any(is.finite(valor))) return(grafica)
     plotly::add_trace(grafica, y = valor / escala, name = nombre, type = "scatter", mode = "lines+markers",
       line = list(color = color, dash = tipo), marker = list(color = color), hoverinfo = "text",
       hovertext = ayuda(nombre, valor))
