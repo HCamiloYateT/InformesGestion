@@ -1,42 +1,60 @@
-# Vista de una trilladora: cajas con el periodo elegido, el año anterior y su detalle ----
+# Vista de una trilladora: cajas con el mes, el acumulado y su comparación con el año anterior ----
 # Los valores salen de las tablas del Consolidado, así que siempre coinciden con su columna
 
 ## Una sucursal solo ve los puntos de compra que tiene
 .tiene_puntos <- function(sucursal) any(costos_puntos$Sucursal == sucursal) || length(.puntos_trilladora(sucursal)) > 0
 
+.corto_periodo <- function(p) paste0(if (p$acumulado) "Acum. ", .mes_corto(p$mes))
+
 # Indicadores ----
 ## Cada uno trae el título y el icono de su caja, su valor en un periodo y lo que necesita su detalle.
-## `bueno`: 1 si subir es favorable, -1 si es desfavorable y 0 si no se califica
+## `bueno`: 1 si subir es favorable, -1 si es desfavorable y 0 si no se califica.
+## `notas` recibe los cuatro periodos: el mes y el acumulado del año y del anterior
 .indicadores_trilladora <- function(sucursal) {
   tablas <- .tablas_consolidado
   buscar <- function(tabla, concepto, p) {
     Find(function(x) x$concepto == concepto, .filas_sucursal(tabla, p, sucursal))
   }
   indicador <- function(titulo, icono, tabla, concepto = "TOTAL", formato = "coma", unidad = "", bueno = 1,
-                        sumable = TRUE, fuente = NULL, notas = NULL, abre = "indicador", ...) {
-    list(titulo = titulo, icono = icono, formato = formato, unidad = unidad, bueno = bueno, sumable = sumable,
-         unidad_excel = if (startsWith(formato, "miles")) "$COP" else unidad, notas = notas, abre = abre,
-         valor = function(p) buscar(tabla, concepto, p)$valor, color = function(p) buscar(tabla, concepto, p)$color,
-         archivo = gsub(" ", "", stringr::str_to_title(.clave(titulo))),
-         metodologia = if (!is.null(fuente)) .fuentes[[fuente]], ...)
+                        sumable = TRUE, fuente = NULL, notas = NULL, con_detalle = TRUE, partes = NULL, ...) {
+    x <- list(titulo = titulo, icono = icono, formato = formato, unidad = unidad, bueno = bueno, sumable = sumable,
+              notas = notas, con_detalle = con_detalle, valor = function(p) buscar(tabla, concepto, p)$valor,
+              color = function(p) buscar(tabla, concepto, p)$color,
+              archivo = gsub(" ", "", stringr::str_to_title(.clave(titulo))),
+              metodologia = if (!is.null(fuente)) .fuentes[[fuente]], ...)
+    # Sin partes, el mes a mes es el del mismo indicador
+    x$partes <- if (is.null(partes)) list(x) else partes
+    x
   }
   de <- function(tabla, concepto, p) buscar(tablas[[tabla]], concepto, p)
-  # Texto de una nota con el valor y, si la fila lo trae, su color
-  nota <- function(rotulo, fila) {
-    shiny::tagList(paste0(rotulo, ": "), .resaltar(shiny::tags$b(.formatear(fila$valor, fila$formato)),
-                                                   if (is.null(fila$color)) "inherit" else fila$color))
+  # Valor de una fila del Consolidado con su color, si lo trae
+  dato <- function(fila) {
+    .resaltar(shiny::tags$b(.formatear(fila$valor, fila$formato)), if (is.null(fila$color)) "inherit" else fila$color)
+  }
+  # Una línea por periodo con el valor que se compara y su cumplimiento
+  contra <- function(rotulo, tabla, concepto, periodos) lapply(unname(periodos), function(p) {
+    shiny::tagList(paste0(rotulo, " ", .corto_periodo(p), ": "), shiny::tags$b(.formatear(de(tabla, concepto, p)$valor,
+      "coma")), " (", dato(de(tabla, "% DE CUMPLIMIENTO", p)), ")")
+  })
+  # Una línea con el mes y el acumulado
+  ambos <- function(rotulo, tabla, concepto, q, final = NULL) {
+    list(shiny::tagList(paste0(rotulo, ": "), dato(de(tabla, concepto, q$Mes)), "; acum. ",
+                        dato(de(tabla, concepto, q$Acum)), final))
   }
   comparar <- function(nombre, valor, cumplimiento = TRUE) {
     list(nombre = nombre, valor = valor, cumplimiento = cumplimiento)
   }
-  por_producto <- list(agrupar = .grupos_producto)
-  con_producto <- function(tabla, ...) do.call(indicador, c(list(...), list(tabla = tablas[[tabla]], fuente = tabla,
-                                                                         desglose = tablas[[tabla]]), por_producto))
+  con_producto <- function(tabla, ...) indicador(..., tabla = tablas[[tabla]], fuente = tabla,
+                                                 desglose = tablas[[tabla]], agrupar = .grupos_producto)
   miles <- "Miles de $COP"
   variables <- function(leer, periodo) {
     x <- leer(costos_variables[costos_variables$Item %in% c("ENERGÍA ELÉCTRICA", "MOVILIZACIONES"), ])
     .filas_detalle(x, "Item", c("ENERGÍA ELÉCTRICA", "MOVILIZACIONES"), "miles")
   }
+  variable <- function(titulo, concepto) {
+    indicador(titulo, "bolt", variables, concepto, formato = "miles", unidad = miles, bueno = -1)
+  }
+  meta_saco <- function(concepto, formato) sprintf(" (meta: %s)", .formatear(.meta_saco(concepto)[[sucursal]], formato))
   cortes_saco <- function(leer, periodo) {
     x <- leer(cortes)
     sacos <- .valores(x, "Sacos")
@@ -46,68 +64,55 @@
   talento <- function(titulo, icono, concepto, ...) {
     indicador(titulo, icono, tablas$talento, concepto, fuente = "talento", ...)
   }
-  meta_unica <- function(valor) comparar("Meta", function(p) valor, cumplimiento = FALSE)
 
   list(
     compras = indicador("Compras (kg)", "scale-balanced", tablas$compras, "COMPRAS REALIZADAS", unidad = "Kilos",
       fuente = "compras", calidades = compras,
       comparar = comparar("Presupuesto", function(p) de("compras", "PRESUPUESTO DE COMPRAS", p)$valor),
-      notas = function(p) list(nota("Presupuesto", de("compras", "PRESUPUESTO DE COMPRAS", p)),
-                               nota("Cumplimiento", de("compras", "% DE CUMPLIMIENTO", p)))),
+      notas = function(q) contra("Ppto.", "compras", "PRESUPUESTO DE COMPRAS",
+                                 q[c("Mes", "MesAnt", "Acum", "AcumAnt")])),
     entradas = indicador("Entradas (kg)", "truck-ramp-box", tablas$entradas, unidad = "Kilos", fuente = "entradas",
       calidades = entradas),
-    proveedores = indicador("Proveedores", "users", tablas$proveedores, "NÚMERO DE PROVEEDORES", bueno = 0,
-      fuente = "proveedores", abre = "proveedores",
-      notas = function(p) list(nota("Pareto", de("proveedores", "PROVEEDORES PARETO", p)),
-                               nota("Score ponderado", de("proveedores", "SCORE PONDERADO", p)))),
-    procedencia = indicador("Municipios de procedencia", "location-dot", tablas$procedencia, "NÚMERO DE MUNICIPIOS",
-      bueno = 0, fuente = "procedencia", abre = "procedencia",
-      notas = function(p) list(nota("Pareto", de("procedencia", "MUNICIPIOS PARETO", p)))),
     produccion = con_producto("produccion", "Producción (sacos de 70 kg)", "industry", unidad = "Sacos"),
     despachos = con_producto("despachos", "Despachos (sacos de 70 kg)", "truck", unidad = "Sacos",
       comparar = comparar("Meta", function(p) de("meta_despachos", "META DE DESPACHOS (SACOS)", p)$valor),
-      notas = function(p) list(nota("Meta", de("meta_despachos", "META DE DESPACHOS (SACOS)", p)),
-                               nota("Cumplimiento", de("meta_despachos", "% DE CUMPLIMIENTO", p)))),
-    superiores = indicador("Preparaciones superiores", "award", tablas$superiores,
-      "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", "porcentaje", fuente = "superiores", abre = "superiores",
-      notas = function(p) list(paste("Meta:", .porcentaje(meta_superiores)))),
+      notas = function(q) contra("Meta", "meta_despachos", "META DE DESPACHOS (SACOS)", q[c("Mes", "Acum")])),
     oportunidad = indicador("Oportunidad logística", "clock", tablas$oportunidad, "OPORTUNIDAD LOGÍSTICA", "porcentaje",
-      sumable = FALSE, fuente = "oportunidad", comparar = meta_unica(.meta_oportunidad),
-      notas = function(p) list(paste("Meta:", .porcentaje(.meta_oportunidad)))),
+      sumable = FALSE, fuente = "oportunidad", comparar = comparar("Meta", function(p) .meta_oportunidad, FALSE)),
     rechazos = con_producto("rechazos", "Rechazos (sacos de 70 kg)", "ban", unidad = "Sacos", bueno = -1,
-      notas = function(p) list(nota("Sobre despachos", de("rechazos_ind", "% DE RECHAZOS SOBRE DESPACHOS", p)),
-                               paste("Meta: hasta", .porcentaje(.meta_rechazos[["meta"]])))),
+      notas = function(q) ambos("Sobre despachos", "rechazos_ind", "% DE RECHAZOS SOBRE DESPACHOS", q,
+                                paste0(" (meta: hasta ", .porcentaje(.meta_rechazos[["meta"]]), ")"))),
     reclamos = con_producto("reclamos", "Reclamos (sacos de 70 kg)", "comment-dots", unidad = "Sacos", bueno = -1,
-      notas = function(p) list(nota("Sobre despachos", de("reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", p)))),
+      notas = function(q) ambos("Sobre despachos", "reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", q)),
     ingresos = con_producto("ingresos", "Ingreso estándar", "money-bill-wave", formato = "miles", unidad = miles),
     costos_fijos = indicador("Costos fijos", "building", tablas$costos_fijos, formato = "miles", bueno = -1,
-      fuente = "costos_fijos", abre = "costos_fijos",
-      notas = function(p) list(nota("Ejecución del presupuesto", de("costos_fijos_ind", "% DE CUMPLIMIENTO", p)))),
+      fuente = "costos_fijos",
+      notas = function(q) ambos("Ejecución del presupuesto", "costos_fijos_ind", "% DE CUMPLIMIENTO", q)),
     costos_variables = indicador("Costos variables", "bolt", variables, formato = "miles", unidad = miles, bueno = -1,
       fuente = "costos_variables", desglose = variables, agrupar = identity,
-      adicional = list(titulo = "Energía y movilización por saco", tabla = function(leer, periodo) {
-        c(tablas$energia(leer, periodo), tablas$movilizacion(leer, periodo))
-      }),
-      notas = function(p) list(
-        shiny::tagList(nota("KW por saco", de("energia", "KW POR SACO", p)), sprintf(" (meta: %s)", .formatear(
-          .meta_saco("KW POR SACO")[[sucursal]], "numero"))),
-        shiny::tagList(nota("Movilización por saco", de("movilizacion", "COSTO DE MOVILIZACIÓN POR SACO ($COP)", p)),
-          sprintf(" (meta: %s)", .formatear(.meta_saco("COSTO DE MOVILIZACIÓN POR SACO")[[sucursal]], "dinero"))))),
-    ut_operacional = indicador("Utilidad operacional", "gears", tablas$ut_operacional, formato = "miles", abre = NULL,
-      notas = function(p) list("Ingresos \u2212 costos fijos \u2212 costos variables")),
+      adicional = list(titulo = "Energía y movilización",
+                       tablas = list("Energía" = tablas$energia, "Movilización" = tablas$movilizacion)),
+      partes = list("Energía" = variable("Energía", "ENERGÍA ELÉCTRICA"),
+                    "Movilización" = variable("Movilización", "MOVILIZACIONES")),
+      notas = function(q) c(
+        ambos("KW por saco", "energia", "KW POR SACO", q, meta_saco("KW POR SACO", "numero")),
+        ambos("Movilización por saco", "movilizacion", "COSTO DE MOVILIZACIÓN POR SACO ($COP)", q,
+              meta_saco("COSTO DE MOVILIZACIÓN POR SACO", "dinero")))),
+    ut_operacional = indicador("Utilidad operacional", "gears", tablas$ut_operacional, formato = "miles",
+      con_detalle = FALSE, notas = function(q) list("Ingresos \u2212 costos fijos \u2212 costos variables")),
     otros_ingresos = indicador("Otros ingresos", "circle-plus", tablas$otros_ingresos, formato = "miles",
       unidad = miles, fuente = "otros_ingresos"),
     otros_costos = indicador("Otros costos", "circle-minus", tablas$otros_costos, formato = "miles", unidad = miles,
       bueno = -1, fuente = "otros_costos", desglose = tablas$otros_costos, agrupar = identity),
     puntos_compra = if (.tiene_puntos(sucursal)) indicador("Costos de puntos de compra", "store", tablas$puntos_compra,
-      formato = "miles", bueno = -1, fuente = "puntos_compra", abre = "puntos_compra"),
+      formato = "miles", bueno = -1, fuente = "puntos_compra"),
     ut_antes_corte = indicador("Utilidad antes del corte", "scissors", tablas$ut_antes_corte, formato = "miles",
-      abre = NULL, notas = function(p) list(paste0("Operacional + otros ingresos \u2212 otros costos",
-                                                   if (.tiene_puntos(sucursal)) " \u2212 puntos de compra"))),
+      con_detalle = FALSE, notas = function(q) list(paste0("Operacional + otros ingresos \u2212 otros costos",
+                                                     if (.tiene_puntos(sucursal)) " \u2212 puntos de compra"))),
     cortes = indicador("Cortes de trilla", "filter", tablas$cortes, formato = "miles", unidad = miles,
-      fuente = "cortes", adicional = list(titulo = "Resultado por saco", tabla = cortes_saco)),
-    ut_neta = indicador("Utilidad neta", "chart-line", tablas$ut_neta, formato = "miles", abre = "ut_neta",
-      notas = function(p) list("Utilidad antes del corte + cortes de trilla")),
+      fuente = "cortes", adicional = list(titulo = "Resultado por saco", tablas = list("Cortes" = cortes_saco))),
+    ut_neta = indicador("Utilidad neta", "chart-line", tablas$ut_neta, formato = "miles",
+      notas = function(q) list("Utilidad antes del corte + cortes de trilla")),
     personal = talento("Personal", "users", "PLANTA DE PERSONAL TOTAL", unidad = "Empleados", bueno = 0,
       sumable = FALSE),
     horas = talento("Horas extras", "business-time", "HORAS EXTRAS", unidad = "Horas", bueno = -1),
@@ -120,42 +125,37 @@
       unidad = "Días", bueno = -1))
 }
 
-## Orden de la vista: cada vector es una fila de cajas
+## Orden de la vista: cada vector es una fila y NA deja el espacio de una caja
 .filas_trilladora <- list(
-  operativa = list(c("compras", "entradas", "proveedores", "procedencia"),
-                   c("produccion", "despachos", "superiores", "oportunidad"), c("rechazos", "reclamos")),
   financiera = list(c("ingresos", "costos_fijos", "costos_variables", "ut_operacional"),
-                    c("otros_ingresos", "otros_costos", "puntos_compra", "ut_antes_corte"), c("cortes", "ut_neta")),
+                    c("otros_ingresos", "otros_costos", "puntos_compra", "ut_antes_corte"),
+                    c("cortes", NA, NA, "ut_neta")),
   otros = list(c("personal", "horas", "empleados_horas"), c("costo_horas", "accidentes", "ausencia")))
 .secciones_trilladora <- c(operativa = "Información operativa", financiera = "Información financiera (miles de $COP)",
-                           puntos = "Puntos de compra", otros = "Otros indicadores")
+                           puntos = "Utilidad de los puntos de compra", otros = "Otros indicadores")
+
+## Indicadores que van en tabla junto a su caja: concepto del Consolidado, rótulo y el detalle que abren
+.tablas_trilladora <- list(
+  origen = list(c("proveedores", "NÚMERO DE PROVEEDORES", "NÚMERO DE PROVEEDORES", "proveedores"),
+                c("proveedores", "PROVEEDORES PARETO", "PARETO DE PROVEEDORES", "proveedores"),
+                c("proveedores", "SCORE PONDERADO", "SCORE DE CUMPLIMIENTO PONDERADO", "proveedores"),
+                c("procedencia", "NÚMERO DE MUNICIPIOS", "NÚMERO DE MUNICIPIOS", "procedencia"),
+                c("procedencia", "MUNICIPIOS PARETO", "PARETO DE MUNICIPIOS", "procedencia")),
+  calidad = list(c("superiores", "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", "% PREPARACIONES SUPERIORES",
+                   "superiores"),
+                 c("oportunidad", "OPORTUNIDAD LOGÍSTICA", "% OPORTUNIDAD LOGÍSTICA", "oportunidad")))
 
 # Último cierre disponible ----
-## No depende del mes de análisis. Cada concepto trae su valor, su formato y si va en la caja
+## No depende del mes de análisis
 .cierres <- list(
-  existencias = list(titulo = "Existencias de pergamino (sacos de 70 kg)", icono = "warehouse",
-    datos = function() existencias, conceptos = function(x) {
-      total <- x$PergaminoSeco + x$PergaminoEspecial
-      list("TOTAL" = list(total, "coma"), "PERGAMINO SECO" = list(x$PergaminoSeco, "coma"),
-           "PERGAMINO ESPECIAL" = list(x$PergaminoEspecial, "coma"),
-           "% PERGAMINO SECO" = list(.dividir(x$PergaminoSeco, total), "porcentaje"),
-           "TOTAL EN KILOS" = list(70 * total, "coma"))
-    }),
-  sin_negociar = list(titulo = "Café sin negociar (kg)", icono = "handshake", datos = function() existencias,
-    conceptos = function(x) {
-      list("TOTAL" = list(x$CsnTotal, "coma"), "CON ANTICIPO" = list(x$CsnConAnticipo, "coma"),
-           "SIN ANTICIPO" = list(x$CsnSinAnticipo, "coma"),
-           "SALDO DE ANTICIPOS (MILES DE $COP)" = list(x$CsnSaldoAnticipos, "miles"),
-           "% CON ANTICIPO" = list(.dividir(x$CsnConAnticipo, x$CsnTotal), "porcentaje"),
-           "ANTICIPO POR KILO ($COP)" = list(.dividir(x$CsnSaldoAnticipos, x$CsnConAnticipo), "dinero"))
-    }),
-  ofertas = list(titulo = "Ofertas pendientes (kg)", icono = "file-signature", datos = function() ofertas,
-    conceptos = function(x) {
-      list("TOTAL" = list(x$Kilos, "coma"), "DE MÁS DE 30 DÍAS" = list(x$KilosMas30Dias, "coma"),
-           "HASTA 30 DÍAS" = list(x$Kilos - x$KilosMas30Dias, "coma"),
-           "SALDO DE ANTICIPOS (MILES DE $COP)" = list(x$SaldoAnticipos, "miles"),
-           "% DE MÁS DE 30 DÍAS" = list(.dividir(x$KilosMas30Dias, x$Kilos), "porcentaje"))
-    }))
+  "Existencias de pergamino (sacos de 70 kg)" = function() list(datos = existencias, filas = c(
+    "PERGAMINO ESPECIAL" = "PergaminoEspecial", "PERGAMINO SECO" = "PergaminoSeco", "TOTAL" = "Total")),
+  "Café sin negociar" = function() list(datos = existencias, filas = c(
+    "KILOS CON ANTICIPO" = "CsnConAnticipo", "KILOS SIN ANTICIPO" = "CsnSinAnticipo", "TOTAL DE KILOS" = "CsnTotal",
+    "SALDO DE ANTICIPOS (MILES DE $COP)" = "CsnSaldoAnticipos")),
+  "Ofertas pendientes" = function() list(datos = ofertas, filas = c(
+    "KILOS EN OFERTAS" = "Kilos", "KILOS EN OFERTAS DE MÁS DE 30 DÍAS" = "KilosMas30Dias",
+    "SALDO DE ANTICIPOS (MILES DE $COP)" = "SaldoAnticipos")))
 
 .fecha_cierre <- function(datos) {
   fecha <- max(datos$Fecha)
@@ -164,34 +164,11 @@
 
 ## Sin registro en el cierre no se sabe si es cero: queda en NA
 .tabla_cierre <- function(cierre, sucursal) {
-  datos <- cierre$datos()
-  conceptos <- cierre$conceptos(datos[match(sucursal, datos$Sucursal), ])
-  valor <- vapply(conceptos, function(x) as.numeric(x[[1]]), 0)
-  data.frame(Concepto = names(conceptos), Valor = unname(valor), Texto = unname(mapply(
-    .formatear, valor, vapply(conceptos, `[[`, "", 2))))
-}
-
-.cierre_ui <- function(id, cierre, sucursal) {
-  tabla <- .tabla_cierre(cierre, sucursal)[c("Concepto", "Texto")]
-  names(tabla)[2] <- paste("Al", .fecha_cierre(cierre$datos()))
-  shiny::tagList(
-    racafeForms::racafeActionBar(left = .nota(.fuentes$cierre),
-      right = racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md",
-                                                ns = shiny::NS(id))),
-    .tabla_base(tabla, width = "100%"))
-}
-
-.cierre_server <- function(id, cierre, sucursal, archivo) {
-  shiny::moduleServer(id, function(input, output, session) {
-    output$excel <- shiny::downloadHandler(
-      filename = function() .nombre_archivo(archivo, sucursal),
-      content = function(file) {
-        tabla <- .tabla_cierre(cierre, sucursal)[c("Concepto", "Valor")]
-        tabla$Concepto <- sub("MILES DE ", "", tabla$Concepto, fixed = TRUE)
-        .guardar_excel(list(Cierre = tabla, Nota = data.frame(Nota = c(paste("Sucursal:", sucursal), paste(
-          "Cierre:", .fecha_cierre(cierre$datos())), .fuentes$cierre))), file, decimales = "Cierre")
-      })
-  })
+  x <- as.data.frame(cierre$datos)
+  if ("PergaminoSeco" %in% names(x)) x$Total <- x$PergaminoSeco + x$PergaminoEspecial
+  valor <- unlist(x[match(sucursal, x$Sucursal), cierre$filas])
+  formato <- ifelse(grepl("Saldo", cierre$filas), "miles", "coma")
+  data.frame(Concepto = names(cierre$filas), Valor = unname(mapply(.formatear, valor, formato)))
 }
 
 # UI ----
@@ -203,55 +180,68 @@
       find(".rf-help-panel")$addAttrs(style = "top:auto;left:0;right:0;width:auto;")$allTags())
 }
 
-.caja_ui <- function(ns, clave, titulo, icono, ancho = 3, con_detalle = TRUE, fuente = NULL) {
-  # El nombre va en una etiqueta para que interactions.js no cambie sus mayúsculas
-  nombre <- shiny::tagList(shiny::span(titulo), if (length(fuente)) .ayuda_caja(fuente))
-  shiny::column(12, class = paste0("col-md-6 mb-3 col-lg-", ancho),
-    racafeModulos::cajaValor_ui(ns(clave), icono = icono, texto = nombre, mostrar_boton = con_detalle,
-      label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
-      tooltip = paste("Ver detalle de", titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_comparacion"))),
-      footer = shiny::uiOutput(ns(paste0(clave, "_notas")))))
+## El nombre va en una etiqueta para que interactions.js no cambie sus mayúsculas
+.titulo_caja <- function(titulo, fuente) {
+  shiny::tagList(shiny::span(titulo), if (length(fuente)) .ayuda_caja(fuente))
 }
 
 .trilladora_ui <- function(id) {
   ns <- shiny::NS(id)
   sucursal <- toupper(.secciones[[id]])
   indicadores <- .indicadores_trilladora(sucursal)
-  puntos <- .puntos_trilladora(sucursal)
+  caja <- function(clave) {
+    x <- indicadores[[clave]]
+    racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, x$metodologia),
+      mostrar_boton = x$con_detalle, label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
+      tooltip = paste("Ver detalle de", x$titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_acumulado"))),
+      footer = shiny::uiOutput(ns(paste0(clave, "_notas"))))
+  }
+  # Sin puntos de compra queda su espacio, para que las utilidades sigan en la última columna
+  columna <- function(ancho, ...) {
+    contenido <- list(...)
+    shiny::column(12, class = paste0("col-md-6 col-lg-", ancho,
+                                    if (length(contenido)) " mb-3" else " d-none d-lg-block"),
+                  contenido)
+  }
   filas <- function(seccion) lapply(.filas_trilladora[[seccion]], function(claves) {
-    claves <- intersect(claves, names(Filter(Negate(is.null), indicadores)))
     shiny::fluidRow(lapply(claves, function(clave) {
-      x <- indicadores[[clave]]
-      .caja_ui(ns, clave, x$titulo, x$icono, if (seccion == "otros") 4 else 3, !is.null(x$abre), x$metodologia)
+      if (is.na(clave) || is.null(indicadores[[clave]])) return(columna(3))
+      columna(12 / length(claves), caja(clave))
     }))
   })
-  seccion <- function(nombre, ...) {
-    titulo <- .secciones_trilladora[[nombre]]
-    racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ..., header = shiny::h5(class = "mb-0", titulo))
+  tabla <- function(nombre, ...) {
+    shiny::div(style = "overflow-x:auto;", shiny::h6(class = "font-weight-bold mb-2", ...),
+               shiny::uiOutput(ns(paste0("tabla_", nombre, "-tabla"))))
   }
-  subtitulo <- function(...) shiny::h6(class = "mt-2 mb-2 font-weight-bold", shiny::span(...))
+  seccion <- function(nombre, ..., ayuda = NULL) {
+    titulo <- .secciones_trilladora[[nombre]]
+    racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...,
+      header = shiny::h5(class = "mb-0", titulo, ayuda))
+  }
+  subtitulo <- function(...) shiny::h6(class = "mt-2 mb-2 font-weight-bold", ...)
   shiny::tags$main(class = "template-main",
-    shiny::tagAppendAttributes(class = "mb-3", racafeForms::racafeActionBar(
-      left = shiny::div(shiny::h1(class = "mb-1", paste("Indicadores de gestión de", .secciones[[id]])),
-                        shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
-      right = shiny::tagList(
-        .botones(ns("periodo"), c("Acumulado", "Mensual")),
-        racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns)))),
-    seccion("operativa", filas("operativa")),
+    shiny::div(class = "mb-3", shiny::h1(class = "mb-1", paste("Indicadores de gestión de", .secciones[[id]])),
+      shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
+    seccion("operativa",
+      shiny::fluidRow(columna(4, caja("compras")), columna(4, caja("entradas")),
+        columna(4, tabla("origen", .titulo_caja("Proveedores y procedencia",
+                                                unique(c(.fuentes$proveedores, .fuentes$procedencia)))))),
+      shiny::fluidRow(columna(6, caja("produccion")), columna(6, caja("despachos")), columna(6),
+        columna(6, tabla("calidad", .titulo_caja("Calidad y oportunidad de los despachos",
+          c(.fuentes$superiores, paste("Oportunidad logística:", .fuentes$oportunidad)))))),
+      shiny::fluidRow(columna(6, caja("rechazos")), columna(6, caja("reclamos")))),
     seccion("financiera", filas("financiera")),
-    if (length(puntos)) seccion("puntos",
-      racafeForms::racafePanel("Cómo se calcula la utilidad", .nota(.metodologia_punto)),
-      lapply(seq_along(puntos), function(i) shiny::tagList(
-        subtitulo(puntos[i]),
-        shiny::fluidRow(
-          .caja_ui(ns, paste0("punto", i, "_sacos"), "Sacos de 70 kg", "scale-balanced"),
-          .caja_ui(ns, paste0("punto", i, "_ingresos"), "Ingresos (miles de $COP)", "coins"),
-          .caja_ui(ns, paste0("punto", i, "_costos"), "Costos (miles de $COP)", "receipt"),
-          .caja_ui(ns, paste0("punto", i, "_utilidad"), "Utilidad (miles de $COP)", "chart-line"))))),
+    if (length(.puntos_trilladora(sucursal))) seccion("puntos",
+      ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
+      shiny::div(style = "overflow-x:auto;", shiny::uiOutput(ns("tabla_puntos-tabla")))),
     seccion("otros", subtitulo("Talento humano"), filas("otros"),
-      subtitulo("Último cierre disponible"),
-      shiny::fluidRow(lapply(names(.cierres), function(x) {
-        .caja_ui(ns, x, .cierres[[x]]$titulo, .cierres[[x]]$icono, 4, fuente = .fuentes$cierre)
+      subtitulo("Último cierre disponible", .ayuda("Origen de los datos", .fuentes$cierre)),
+      shiny::fluidRow(lapply(names(.cierres), function(nombre) {
+        cierre <- .cierres[[nombre]]()
+        datos <- stats::setNames(.tabla_cierre(cierre, sucursal), c(" ", "Valor"))
+        columna(4, shiny::h6(class = "font-weight-bold mb-0", shiny::span(nombre)),
+          shiny::div(class = "text-muted small mb-2", paste("Fecha de consulta:", .fecha_cierre(cierre$datos))),
+          .tabla_base(datos, width = "100%", font_size = 11, row_padding = 2))
       }))))
 }
 
@@ -261,121 +251,161 @@
   sucursal <- toupper(.secciones[[id]])
   indicadores <- Filter(Negate(is.null), .indicadores_trilladora(sucursal))
   shiny::moduleServer(id, function(input, output, session) {
-    periodo <- shiny::reactive(.definir_periodo(mes(), shiny::req(input$periodo) == "Acumulado"))
-    ## El otro corte: con el acumulado se muestra también el mes, y al contrario
-    otro <- shiny::reactive(.definir_periodo(periodo()$mes, !periodo()$acumulado))
+    periodo <- shiny::reactive(.definir_periodo(mes(), FALSE))
+    periodos <- shiny::reactive(.cuatro_periodos(periodo()))
     output$periodo_titulo <- shiny::renderText(periodo()$titulo)
 
-    shiny::observeEvent(input$plegar, {
-      secciones <- setdiff(names(.secciones_trilladora), if (!length(.puntos_trilladora(sucursal))) "puntos")
-      abrir <- !any(vapply(secciones, function(x) isTRUE(input[[x]]), NA))
-      for (seccion in secciones) racafeShiny::racafeUpdateCollapsible(session, seccion, abrir)
-    })
-
-    ## Cajas ----
-    corto <- function(p) paste0(if (p$acumulado) "Acum. ", .mes_corto(p$mes))
-    comparar <- function(valor, p, formato, bueno) {
-      anterior <- .definir_periodo(p$hasta_ant, p$acumulado)
-      cambio <- .cambio(valor(p), valor(anterior), formato)
-      color <- if (!is.finite(cambio) || cambio == 0) "#6C757D" else .color_signo(cambio * bueno)
-      flecha <- if (is.finite(cambio) && cambio != 0) if (cambio > 0) "\u25b2 " else "\u25bc "
-      list(anterior = paste0(corto(anterior), ": ", .formatear(valor(anterior), formato)),
-           cambio = if (is.finite(cambio)) .resaltar(shiny::tags$b(paste0(flecha, .texto_cambio(cambio, formato))),
-                                                     if (bueno == 0) "#6C757D" else color))
-    }
-    caja <- function(clave, valor, formato, bueno, color, notas, abrir = NULL) {
-      control <- racafeModulos::cajaValor_server(clave, shiny::reactive(valor(periodo())), formato = formato,
-        formatear = function(x) {
-          tono <- color(periodo())
-          .resaltar(.formatear(x, formato), if (is.null(tono)) "#212529" else tono)
-        })
-      output[[paste0(clave, "_comparacion")]] <- racafeShiny::racafeRenderUI({
-        x <- comparar(valor, periodo(), formato, bueno)
-        y <- comparar(valor, otro(), formato, bueno)
-        shiny::tagList(
-          shiny::div(x$cambio, " ", x$anterior),
-          shiny::div(class = "mt-1", paste0(corto(otro()), ": "), shiny::tags$b(.formatear(valor(otro()), formato))),
-          shiny::div(y$cambio, " ", y$anterior))
-      })
-      output[[paste0(clave, "_notas")]] <- racafeShiny::racafeRenderUI(
-        if (!is.null(notas)) lapply(notas(periodo()), shiny::div))
-      if (!is.null(abrir)) shiny::observeEvent(control$click_detalle(), abrir(), ignoreInit = TRUE)
-    }
-    mostrar <- function(titulo, contenido) {
-      shiny::showModal(racafeForms::racafeModalDetail(title = titulo, contenido, size = "ventana", easy_close = TRUE,
-                                                      footer = racafeForms::racafeModalFooter()))
+    ## Detalles ----
+    # Los que usan un solo periodo lo eligen dentro del detalle
+    corte <- shiny::reactive(.definir_periodo(mes(), !identical(input$corte, "Mensual")))
+    output$corte_titulo <- shiny::renderText(corte()$titulo)
+    por_corte <- function(ui, elegido) shiny::tagList(
+      shiny::div(class = "mb-2", .botones(session$ns("corte"), c("Acumulado", "Mensual"), elegido)), ui)
+    titulo_corte <- function(...) {
+      shiny::span(paste0("Detalle de ", ..., ", ", sucursal, ". "),
+                  shiny::textOutput(session$ns("corte_titulo"), inline = TRUE))
     }
 
-    ## Los detalles del Consolidado, con la sucursal de la vista. En los costos se elige el rubro ----
-    rubros <- function(costos) sort(unique(.sin_clasificar(costos$Grupo[costos$Sucursal == sucursal])))
+    valores_de <- function(costos, campo) sort(unique(.sin_clasificar(costos[[campo]][costos$Sucursal == sucursal])))
     compartidos <- list(
-      proveedores = list(.proveedores_ui, .proveedores_server, "proveedores"),
-      procedencia = list(.procedencia_ui, .procedencia_server, "procedencia"),
-      superiores = list(.superiores_ui, .superiores_server, "preparaciones superiores"),
-      costos_fijos = list(function(id) .costos_ui(id, TRUE, rubros(costos_fijos)),
-        function(...) .costos_server(..., costos = costos_fijos, por_rubro = TRUE), "costos fijos (miles de $COP)"),
-      puntos_compra = list(function(id) .costos_ui(id, FALSE, rubros(costos_puntos)),
-        function(...) .costos_server(..., costos = costos_puntos, por_rubro = TRUE),
-        "costos de puntos de compra (miles de $COP)"),
-      ut_neta = list(.utilidad_neta_ui, .utilidad_neta_server, "utilidad neta (miles de $COP)"))
+      proveedores = list("proveedores", .proveedores_ui, .proveedores_server),
+      procedencia = list("procedencia", .procedencia_ui, .procedencia_server),
+      superiores = list("preparaciones superiores", .superiores_ui, .superiores_server),
+      costos_fijos = list("costos fijos (miles de $COP)",
+        function(id) .costos_ui(id, TRUE, valores_de(costos_fijos, "Grupo")),
+        function(...) .costos_server(..., costos = costos_fijos, por_rubro = TRUE)),
+      puntos_compra = list("costos de puntos de compra (miles de $COP)",
+        function(id) .costos_ui(id, FALSE, valores_de(costos_puntos, "Grupo"),
+                                  valores_de(costos_puntos, "PuntoCompra")),
+        function(...) .costos_server(..., costos = costos_puntos, por_rubro = TRUE)),
+      ut_neta = list("utilidad neta (miles de $COP)", .utilidad_neta_ui, .utilidad_neta_server))
 
-    lapply(names(indicadores), function(clave) {
-      x <- indicadores[[clave]]
-      id_detalle <- paste0("detalle_", clave)
-      abrir <- if (!is.null(x$abre) && x$abre == "indicador") {
-        apertura <- shiny::reactiveVal(0)
-        .indicador_server(id_detalle, x, sucursal, periodo, apertura)
-        nombre <- paste0(tolower(substr(x$titulo, 1, 1)), substring(x$titulo, 2),
-                         if (x$unidad == "Miles de $COP" && !grepl("$COP", x$titulo, fixed = TRUE)) " (miles de $COP)")
-        function() {
-          apertura(apertura() + 1)
-          mostrar(.titulo_detalle(nombre, periodo(), sucursal), .indicador_ui(session$ns(id_detalle), x))
-        }
-      } else if (!is.null(x$abre)) {
-        detalle <- compartidos[[x$abre]]
-        universo <- shiny::reactiveVal(NULL)
-        detalle[[2]](id_detalle, universo, periodo)
-        function() {
-          universo(list(rubro = "TOTAL", sucursal = sucursal, apertura = sum(universo()$apertura, 1)))
-          mostrar(.titulo_detalle(detalle[[3]], periodo(), sucursal), detalle[[1]](session$ns(id_detalle)))
-        }
-      }
-      caja(clave, x$valor, x$formato, x$bueno, x$color, x$notas, abrir)
+    # Cada detalle trae su título y su contenido; el contenido avisa a su server que se abrió
+    detalles <- lapply(stats::setNames(nm = names(compartidos)), function(clave) {
+      x <- compartidos[[clave]]
+      universo <- shiny::reactiveVal(NULL)
+      x[[3]](paste0("detalle_", clave), universo, corte)
+      list(titulo = function() titulo_corte(x[[1]]), contenido = function(elegido = "Acumulado") {
+        universo(list(rubro = "TOTAL", sucursal = sucursal, apertura = sum(universo()$apertura, 1)))
+        por_corte(x[[2]](session$ns(paste0("detalle_", clave))), elegido)
+      })
     })
+    propios <- setdiff(names(Filter(function(x) x$con_detalle, indicadores)), names(compartidos))
+    detalles <- c(detalles, lapply(stats::setNames(nm = propios), function(clave) {
+      x <- indicadores[[clave]]
+      apertura <- shiny::reactiveVal(0)
+      .indicador_server(paste0("detalle_", clave), x, sucursal, periodo, apertura)
+      nombre <- paste0(tolower(substr(x$titulo, 1, 1)), substring(x$titulo, 2),
+                       if (x$unidad == "Miles de $COP" && !grepl("$COP", x$titulo, fixed = TRUE)) " (miles de $COP)")
+      list(titulo = function() .titulo_detalle(nombre, periodo(), sucursal), contenido = function(...) {
+        apertura(apertura() + 1)
+        .indicador_ui(session$ns(paste0("detalle_", clave)), x)
+      })
+    }))
 
-    ## Puntos de compra: cuatro cajas por punto que abren el mismo detalle en su pestaña ----
-    puntos <- .puntos_trilladora(sucursal)
-    lapply(seq_along(puntos), function(i) {
-      id_detalle <- paste0("detalle_punto", i)
-      .punto_server(id_detalle, sucursal, puntos[i], periodo)
-      pestanas <- c(Sacos = "calculo", Ingresos = "ingresos", Costos = "costos", Utilidad = "calculo")
-      por_saco <- c(Ingresos = "IngresoSaco", Costos = "CostoSaco", Utilidad = "UtilidadSaco")
-      lapply(names(pestanas), function(campo) {
-        valor <- function(p, x = campo) .resultado_punto(sucursal, puntos[i], p)[[x]]
-        caja(paste0("punto", i, "_", tolower(campo)), valor, if (campo == "Sacos") "coma" else "miles",
-          if (campo == "Costos") -1 else 1, function(p) if (campo == "Utilidad") .color_signo(valor(p)),
-          function(p) list(if (campo == "Sacos") paste("Kilos recibidos:", .formatear(valor(p, "Kilos"), "coma")) else
-            paste("Por saco:", .formatear(valor(p, por_saco[[campo]]), "dinero"))),
-          function() mostrar(.titulo_detalle("la utilidad del punto de compra", periodo(), puntos[i], sucursal),
-                             .punto_ui(session$ns(id_detalle), pestanas[[campo]])))
+    ## Cajas: el mes arriba y el acumulado debajo, cada uno con el del año anterior ----
+    negativo <- function(texto, valor) if (is.finite(valor) && valor < 0) .resaltar(texto, "#C0392B") else texto
+    bloque <- function(x, q, corte) {
+      actual <- q[[corte]]
+      anterior <- q[[paste0(corte, "Ant")]]
+      valor <- x$valor(actual)
+      previo <- x$valor(anterior)
+      cambio <- .cambio(valor, previo, x$formato)
+      flecha <- if (is.finite(cambio) && cambio != 0) if (cambio > 0) "\u25b2 " else "\u25bc "
+      tono <- x$color(actual)
+      texto <- paste0(flecha, .texto_cambio(cambio, x$formato))
+      shiny::tagList(
+        shiny::div(style = "font-size:12px;font-weight:600;color:#495057;", .corto_periodo(actual)),
+        shiny::div(style = sprintf("font-size:%spx;font-weight:700;line-height:1.3;", if (corte == "Mes") 22 else 18),
+          .resaltar(.formatear(valor, x$formato), if (is.null(tono)) "#212529" else tono),
+          if (is.finite(cambio)) shiny::tags$span(style = paste0("font-size:12px;margin-left:6px;color:",
+            .color_cambio(cambio, x$bueno), ";"), texto)),
+        shiny::div(style = "font-size:12px;font-weight:400;color:#495057;", paste0(.corto_periodo(anterior), ": "),
+                   negativo(.formatear(previo, x$formato), previo)))
+    }
+    cajas <- setdiff(names(indicadores), "oportunidad")
+    lapply(cajas, function(clave) {
+      x <- indicadores[[clave]]
+      control <- racafeModulos::cajaValor_server(clave, shiny::reactive(clave), formato = "coma",
+                                                 formatear = function(...) bloque(x, periodos(), "Mes"))
+      output[[paste0(clave, "_acumulado")]] <- racafeShiny::racafeRenderUI(bloque(x, periodos(), "Acum"))
+      output[[paste0(clave, "_notas")]] <- racafeShiny::racafeRenderUI(
+        if (!is.null(x$notas)) lapply(x$notas(periodos()), shiny::div))
+      if (x$con_detalle) shiny::observeEvent(control$click_detalle(), ignoreInit = TRUE, {
+        shiny::showModal(racafeForms::racafeModalDetail(title = detalles[[clave]]$titulo(),
+          detalles[[clave]]$contenido(), size = "ventana", easy_close = TRUE,
+          footer = racafeForms::racafeModalFooter()))
       })
     })
 
-    ## Último cierre ----
-    lapply(names(.cierres), function(clave) {
-      cierre <- .cierres[[clave]]
-      tabla <- .tabla_cierre(cierre, sucursal)
-      id_detalle <- paste0("detalle_", clave)
-      .cierre_server(id_detalle, cierre, sucursal, paste0(toupper(substr(clave, 1, 1)), substring(clave, 2)))
-      control <- racafeModulos::cajaValor_server(clave, shiny::reactive(tabla$Texto[1]), formato = "coma",
-                                                 formatear = identity)
-      output[[paste0(clave, "_comparacion")]] <- racafeShiny::racafeRenderUI(lapply(2:3, function(i) {
-        shiny::div(paste0(stringr::str_to_sentence(tabla$Concepto[i]), ": "), shiny::tags$b(tabla$Texto[i]))
-      }))
-      output[[paste0(clave, "_notas")]] <- shiny::renderUI(paste("Al", .fecha_cierre(cierre$datos())))
-      shiny::observeEvent(control$click_detalle(), ignoreInit = TRUE,
-        mostrar(shiny::span(paste0("Detalle de ", tolower(cierre$titulo), " \u2013 ", sucursal)),
-                .cierre_ui(session$ns(id_detalle), cierre, sucursal)))
+    ## Tablas de indicadores: cada valor abre su detalle en el mes o en el acumulado ----
+    elegido <- function(sel) if (startsWith(sel$col, "Mes")) "Mensual" else "Acumulado"
+    notas <- list(origen = NULL, calidad = c(paste("Meta de preparaciones superiores:", .porcentaje(meta_superiores)),
+                                             paste("Meta de oportunidad logística:", .porcentaje(.meta_oportunidad))))
+    lapply(names(.tablas_trilladora), function(nombre) {
+      filas <- .tablas_trilladora[[nombre]]
+      rotulos <- vapply(filas, `[[`, "", 3)
+      # Una lista por indicador con sus cuatro periodos
+      valores <- shiny::reactive(lapply(filas, function(x) lapply(periodos(), function(p) {
+        Find(function(y) y$concepto == x[2], .filas_sucursal(.tablas_consolidado[[x[1]]], p, sucursal))
+      })))
+      abre <- function(sel) detalles[[filas[[match(sel$id, rotulos)]][4]]]
+      estilo <- function(valor, indice, columna) {
+        color <- valores()[[indice]][[columna]]$color
+        list(color = color, fontWeight = if (!is.null(color)) "bold",
+             background = if (endsWith(columna, "Ant")) "#F1F3F5")
+      }
+      racafeModulos::TablaVancouverCeldas(paste0("tabla_", nombre), id_col = "Concepto", data = shiny::reactive({
+        textos <- lapply(valores(), function(x) lapply(x, function(y) .formatear(y$valor, y$formato)))
+        cbind(Concepto = rotulos, do.call(rbind, lapply(textos, as.data.frame)))
+      }), col_specs = sapply(c("Mes", "Acum", "MesAnt", "AcumAnt"), function(x) list(style = estilo), simplify = FALSE),
+        datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = .tabla_base,
+          etiquetas_fn = function(x) as.list(c(Concepto = " ", .titulos_periodos(periodo()))[x])),
+        footer = c(notas[[nombre]], "Seleccione un valor para ver su detalle."),
+        modal_titulo_fn = function(sel) abre(sel)$titulo(),
+        modal_contenido_fn = function(sel) abre(sel)$contenido(elegido(sel)))
     })
+
+    ## Utilidad de los puntos de compra ----
+    if (length(.puntos_trilladora(sucursal))) {
+      punto <- shiny::reactiveVal(NULL)
+      .punto_server("detalle_punto", sucursal, punto, corte)
+      campos <- c(Sacos = "Sacos", Ingresos = "Ingresos (miles de $COP)", Costos = "Costos (miles de $COP)",
+                  Utilidad = "Utilidad (miles de $COP)", UtilidadSaco = "Utilidad por saco ($COP)")
+      pestanas <- c(Sacos = "calculo", Ingresos = "ingresos", Costos = "costos", Utilidad = "calculo",
+                    UtilidadSaco = "calculo")
+      titulos <- c(Punto = "Punto de compra", stats::setNames(campos, paste0("Mes", names(campos))),
+                   stats::setNames(campos, paste0("Acum", names(campos))))
+      resumen <- shiny::reactive(.resumen_puntos(sucursal, periodo()))
+      estilo <- function(valor, indice, columna) {
+        list(color = if (grepl("Utilidad", columna)) .color_signo(resumen()[[columna]][indice]),
+             fontWeight = if (resumen()$Punto[indice] == "TOTAL") "bold",
+             background = if (startsWith(columna, "Acum")) "#F1F3F5")
+      }
+      con_grupos <- function(datos, ...) {
+        tabla <- .tabla_base(datos, ..., min_width = "1000px")
+        for (x in list(periodos()$Mes, periodos()$Acum)) {
+          prefijo <- if (x$acumulado) "Acum" else "Mes"
+          tabla <- gt::tab_spanner(tabla, .corto_periodo(x), columns = paste0(prefijo, names(campos)), id = prefijo)
+        }
+        tabla
+      }
+      racafeModulos::TablaVancouverCeldas("tabla_puntos", id_col = "Punto", data = shiny::reactive({
+        x <- resumen()
+        for (columna in names(x)[-1]) x[[columna]] <- .formatear(x[[columna]],
+          if (endsWith(columna, "UtilidadSaco")) "dinero" else if (endsWith(columna, "Sacos")) "coma" else "miles")
+        x
+      }), col_specs = sapply(names(titulos)[-1], function(x) list(style = estilo), simplify = FALSE),
+        datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = con_grupos,
+          etiquetas_fn = function(x) as.list(titulos[x])),
+        footer = shiny::reactive(c(.costos_sin_entradas(sucursal, periodos()$Acum),
+                                    "Seleccione un valor para ver cómo se calcula y su detalle.")),
+        modal_titulo_fn = function(sel) titulo_corte("la utilidad del punto de compra \u2013 ",
+                                                     if (sel$id == "TOTAL") "Todos los puntos" else sel$id),
+        modal_contenido_fn = function(sel) {
+          punto(sel$id)
+          por_corte(.punto_ui(session$ns("detalle_punto"), pestanas[[sub("^(Mes|Acum)", "", sel$col)]]), elegido(sel))
+        })
+    }
   })
 }

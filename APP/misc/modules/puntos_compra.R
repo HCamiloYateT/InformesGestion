@@ -13,8 +13,10 @@
   sort(intersect(union(de_sucursal(ingresos_puntos), de_sucursal(costos_puntos)), ingresos_puntos$PuntoCompra))
 }
 
+## Con TOTAL suma los puntos de la trilladora
 .del_punto <- function(datos, sucursal, punto, periodo) {
-  as.data.frame(.en_periodo(datos[datos$Sucursal == sucursal & datos$PuntoCompra == punto, ],
+  puntos <- if (punto == "TOTAL") .puntos_trilladora(sucursal) else punto
+  as.data.frame(.en_periodo(datos[datos$Sucursal == sucursal & datos$PuntoCompra %in% puntos, ],
                             periodo$desde, periodo$hasta))
 }
 
@@ -75,12 +77,37 @@
   rbind(x, data.frame(Rubro = "TOTAL", Subgrupo = "", Valor = sum(x$Valor), Anterior = sum(x$Anterior)))
 }
 
-.meses_punto <- function(sucursal, punto, periodo) {
+## Con `acumulado` cada mes trae lo que va del año; si no, la última fila es el acumulado
+.meses_punto <- function(sucursal, punto, periodo, acumulado = FALSE) {
   meses <- seq(racafeCore::PrimerDia(periodo$mes, uni = "year"), periodo$mes, by = "month")
-  periodos <- c(lapply(meses, .definir_periodo, FALSE), list(.definir_periodo(periodo$mes, TRUE)))
+  periodos <- lapply(meses, .definir_periodo, acumulado)
+  if (!acumulado) periodos <- c(periodos, list(.definir_periodo(periodo$mes, TRUE)))
   x <- do.call(rbind, lapply(periodos, function(p) .resultado_punto(sucursal, punto, p)))
-  data.frame(Mes = c(.mes_corto(meses), "ACUMULADO"), x[, c("Sacos", "Ingresos", "Costos", "Utilidad")],
+  data.frame(Mes = c(.mes_corto(meses), if (!acumulado) "ACUMULADO"),
+             x[, c("Sacos", "Ingresos", "Costos", "Utilidad"), drop = FALSE],
              PorSaco = x[, "UtilidadSaco"])
+}
+
+## Resumen de la vista: el mes y el acumulado de cada punto y, si hay más de uno, su total
+.resumen_puntos <- function(sucursal, periodo) {
+  puntos <- .puntos_trilladora(sucursal)
+  campos <- c("Sacos", "Ingresos", "Costos", "Utilidad", "UtilidadSaco")
+  puntos <- c(puntos, if (length(puntos) > 1) "TOTAL")
+  corte <- function(prefijo, acumulado) {
+    x <- vapply(puntos, function(p) .resultado_punto(sucursal, p, .definir_periodo(periodo$mes, acumulado))[campos],
+                numeric(5))
+    stats::setNames(as.data.frame(t(x)), paste0(prefijo, campos))
+  }
+  data.frame(Punto = puntos, corte("Mes", FALSE), corte("Acum", TRUE), row.names = NULL)
+}
+
+## Puntos con costos pero sin entradas: no salen en la tabla y sin este aviso su total no cuadra con la caja
+.costos_sin_entradas <- function(sucursal, periodo) {
+  x <- .en_periodo(costos_puntos[costos_puntos$Sucursal == sucursal, ], periodo$desde, periodo$hasta)
+  x <- x[!x$PuntoCompra %in% .puntos_trilladora(sucursal), ]
+  if (!nrow(x)) return(NULL)
+  sprintf("No incluye puntos sin entradas de café: %s, con costos acumulados de %s miles de $COP.",
+          paste(sort(unique(x$PuntoCompra)), collapse = ", "), .formatear(sum(x$Valor), "miles"))
 }
 
 # UI ----
@@ -92,25 +119,29 @@
 .punto_ui <- function(id, pestana) {
   ns <- shiny::NS(id)
   tabla <- function(nombre, ...) shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns(nombre), ...))
-  .detalle_ui(ns, .cajas_punto, NULL,
+  .detalle_ui(ns, .cajas_punto, NULL, metodologia = .metodologia_punto,
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash", selected = pestana,
-      shiny::tabPanel("Cómo se calcula", value = "calculo", tabla("calculo"), .nota(.metodologia_punto)),
+      shiny::tabPanel("Cómo se calcula", value = "calculo", tabla("calculo")),
       shiny::tabPanel("Ingresos por producto", value = "ingresos", tabla("productos", footer = paste(
         "Los sacos se reparten con la mezcla de producción de la trilladora en cada mes, no con la del punto."))),
       shiny::tabPanel("Costos por rubro", value = "costos", tabla("costos")),
-      shiny::tabPanel("Mes a mes", value = "meses", plotly::plotlyOutput(ns("grafica"), height = "320px"),
+      shiny::tabPanel("Mes a mes", value = "meses",
+                      shiny::div(class = "mt-3", racafeForms::racafeInputSwitch("acumulado", "Ver acumulado", ns = ns)),
+                      plotly::plotlyOutput(ns("grafica"), height = "320px"),
                       tabla("meses"))))
 }
 
 # Server ----
-.punto_server <- function(id, sucursal, punto, periodo) {
+## `elegido` es el punto que abrió el detalle, o TOTAL
+.punto_server <- function(id, sucursal, elegido, periodo) {
   shiny::moduleServer(id, function(input, output, session) {
+    punto <- shiny::reactive(shiny::req(elegido()))
     anterior <- shiny::reactive(.definir_periodo(periodo()$hasta_ant, periodo()$acumulado))
-    valores <- shiny::reactive(.resultado_punto(sucursal, punto, periodo()))
-    previos <- shiny::reactive(.resultado_punto(sucursal, punto, anterior()))
-    productos <- shiny::reactive(.productos_punto(sucursal, punto, periodo()))
-    costos <- shiny::reactive(.costos_punto(sucursal, punto, periodo()))
-    meses <- shiny::reactive(.meses_punto(sucursal, punto, periodo()))
+    valores <- shiny::reactive(.resultado_punto(sucursal, punto(), periodo()))
+    previos <- shiny::reactive(.resultado_punto(sucursal, punto(), anterior()))
+    productos <- shiny::reactive(.productos_punto(sucursal, punto(), periodo()))
+    costos <- shiny::reactive(.costos_punto(sucursal, punto(), periodo()))
+    meses <- shiny::reactive(.meses_punto(sucursal, punto(), periodo(), isTRUE(input$acumulado)))
     anhos <- shiny::reactive(c(Valor = format(periodo()$mes, "%Y"), Anterior = periodo()$anho_ant,
                                Variacion = "Variación"))
 
@@ -121,12 +152,17 @@
            utilidad = .resaltar(.formatear(x[["UtilidadSaco"]], "dinero"), .color_signo(x[["UtilidadSaco"]])),
            equilibrio = .formatear(x[["Equilibrio"]], "coma"))
     }), shiny::reactive({
-      nota <- function(clave) paste0(periodo()$anho_ant, ": ", .formatear(previos()[[clave]], "dinero"))
-      list(ingreso = nota("IngresoSaco"), costo = nota("CostoSaco"), utilidad = nota("UtilidadSaco"),
+      nota <- function(clave, bueno = 1) {
+        .con_cambio(paste0(periodo()$anho_ant, ": ", .formatear(previos()[[clave]], "dinero")),
+                    .cambio(valores()[[clave]], previos()[[clave]], "dinero"), bueno = bueno)
+      }
+      list(ingreso = nota("IngresoSaco"), costo = nota("CostoSaco", -1), utilidad = nota("UtilidadSaco"),
            equilibrio = paste("Sacos del periodo:", .formatear(valores()[["Sacos"]], "coma")))
     }))
 
-    .tabla_textos("calculo", shiny::reactive({
+    suma <- stats::setNames(ifelse(.pasos_punto$Clave %in% c("Costos", "CostoSaco", "Equilibrio"), -1, 1),
+                            .pasos_punto$Concepto)
+    .tabla_textos("calculo", bueno = suma, shiny::reactive({
       x <- .pasos_punto
       a <- unname(valores()[x$Clave])
       b <- unname(previos()[x$Clave])
@@ -143,8 +179,10 @@
     }), shiny::reactive(c(Producto = "Producto", Participacion = "Participación", Sacos = "Sacos",
                           CostoEstandar = "Costo estándar por saco ($COP)", Ingresos = "Ingresos (miles de $COP)")))
 
-    .tabla_textos("costos", shiny::reactive({
-      x <- shiny::req(costos())
+    .tabla_textos("costos", bueno = -1, shiny::reactive({
+      x <- costos()
+      # Sin costos se muestra el total en cero, no una tabla vacía
+      if (is.null(x)) x <- data.frame(Rubro = "TOTAL", Subgrupo = "", Valor = 0, Anterior = 0)
       x$Variacion <- .texto_cambio(.cambio(x$Valor, x$Anterior, "miles"), "miles")
       x$PorSaco <- .formatear(.dividir(x$Valor, valores()[["Sacos"]]), "dinero")
       x[c("Valor", "Anterior")] <- lapply(x[c("Valor", "Anterior")], .formatear, "miles")
@@ -164,11 +202,11 @@
       x$Mes <- factor(x$Mes, x$Mes)
       ayuda <- function(nombre) paste0(x$Mes, "<br>", nombre, ": <b>", .formatear(x[[nombre]], "miles"), "</b>")
       grafica <- plotly::plot_ly(x = x$Mes, height = 320)
-      colores <- c(Ingresos = "#25658A", Costos = "#F39C12")
+      colores <- c(Ingresos = "#495057", Costos = "#DA291C")
       for (n in names(colores)) grafica <- plotly::add_bars(grafica, y = x[[n]] / 1000, name = n, hoverinfo = "text",
         marker = list(color = colores[[n]]), hovertext = ayuda(n), textposition = "none")
       grafica <- plotly::add_trace(grafica, y = x$Utilidad / 1000, name = "Utilidad", type = "scatter",
-        mode = "lines+markers", line = list(color = "#212529"),
+        mode = "lines+markers", line = list(color = "#B08968"),
         marker = list(color = .color_signo(x$Utilidad), size = 9),
         hoverinfo = "text", hovertext = ayuda("Utilidad"))
       grafica <- plotly::layout(grafica, barmode = "group", margin = list(l = 10, r = 10, t = 10),
@@ -179,7 +217,7 @@
 
     ## Descarga: valores en pesos
     output$excel <- shiny::downloadHandler(
-      filename = function() .nombre_archivo(paste0("Utilidad", gsub("[^A-Z]", "", .clave(punto))), sucursal),
+      filename = function() .nombre_archivo(paste0("Utilidad", gsub("[^A-Z]", "", .clave(punto()))), sucursal),
       content = function(file) {
         pasos <- data.frame(Paso = sub("MILES DE ", "", .pasos_punto$Concepto, fixed = TRUE),
                             Calculo = .pasos_punto$Calculo,
@@ -191,9 +229,10 @@
             "Participación (%)", "Sacos", "Costo estándar por saco ($COP)", "Ingresos ($COP)")),
           Costos = if (!is.null(costos())) stats::setNames(costos(), c("Rubro", "Subgrupo",
             paste(anhos()[c("Valor", "Anterior")], "($COP)"))),
-          Meses = stats::setNames(meses(), c("Mes", "Sacos", "Ingresos ($COP)", "Costos ($COP)", "Utilidad ($COP)",
+          Meses = stats::setNames(.meses_punto(sucursal, punto(), periodo()), c("Mes",
+            "Sacos", "Ingresos ($COP)", "Costos ($COP)", "Utilidad ($COP)",
                                              "Utilidad por saco ($COP)")),
-          Nota = .nota_excel(periodo(), sucursal, paste("Punto de compra:", punto), .metodologia_punto))
+          Nota = .nota_excel(periodo(), sucursal, paste("Punto de compra:", punto()), .metodologia_punto))
         .guardar_excel(Filter(Negate(is.null), hojas), file)
       })
   })

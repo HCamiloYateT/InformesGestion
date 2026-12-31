@@ -297,8 +297,9 @@
 }
 
 ## Selector radial; sin el margen inferior del campo queda alineado con los botones
-.botones <- function(id, choices) {
-  botones <- racafeShiny::BotonesRadiales(id, choices = choices, color_activo = "#DA291C", size = "sm")
+.botones <- function(id, choices, selected = choices[[1]]) {
+  botones <- racafeShiny::BotonesRadiales(id, choices = choices, selected = selected, color_activo = "#DA291C",
+                                          size = "sm")
   htmltools::tagQuery(botones)$find(".form-group")$addClass("mb-0")$allTags()
 }
 

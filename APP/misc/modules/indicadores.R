@@ -1,6 +1,8 @@
 # Detalle de un indicador de una trilladora ----
-# Muestra su composición, si la tiene, y su mes a mes. Cada indicador se define en trilladora.R con:
-#   valor(periodo), formato y sumable; y, si aplican, comparar (presupuesto o meta), desglose, adicional y calidades
+# Muestra el mes, el acumulado, su composición, si la tiene, y su mes a mes.
+# Cada indicador se define en trilladora.R con:
+#   valor(periodo), formato, bueno y sumable; y, si aplican, comparar (presupuesto o meta), desglose, calidades,
+#   adicional (tablas aparte, por título) y partes (los indicadores que se siguen por separado mes a mes)
 
 # Datos ----
 .leer_en <- function(periodo) function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
@@ -33,12 +35,14 @@
   data.frame(Concepto = orden, Formato = formato[match(orden, concepto)], valores)
 }
 
-## De enero al mes de análisis, con el año anterior y lo que se compara; la última fila es el acumulado
-.mes_a_mes <- function(indicador, periodo) {
+## De enero al mes de análisis, con el año anterior y lo que se compara. Con `acumulado` cada mes trae lo que va del
+## año; si no, la última fila es el acumulado
+.mes_a_mes <- function(indicador, periodo, acumulado = FALSE) {
   meses <- seq(racafeCore::PrimerDia(periodo$mes, uni = "year"), periodo$mes, by = "month")
-  periodos <- c(lapply(meses, .definir_periodo, FALSE), list(.definir_periodo(periodo$mes, TRUE)))
+  periodos <- lapply(meses, .definir_periodo, acumulado)
+  if (!acumulado) periodos <- c(periodos, list(.definir_periodo(periodo$mes, TRUE)))
   anteriores <- lapply(periodos, function(p) .definir_periodo(p$hasta_ant, p$acumulado))
-  datos <- data.frame(Mes = c(.mes_corto(meses), "ACUMULADO"),
+  datos <- data.frame(Mes = c(.mes_corto(meses), if (!acumulado) "ACUMULADO"),
                       Valor = vapply(periodos, indicador$valor, 0), Anterior = vapply(anteriores, indicador$valor, 0))
   datos$Variacion <- .cambio(datos$Valor, datos$Anterior, indicador$formato)
   if (!is.null(indicador$comparar)) {
@@ -48,24 +52,19 @@
   datos
 }
 
-## Kilos por calidad del periodo y del anterior, en pergamino seco y los demás
+## Kilos por calidad en los cuatro periodos: el pergamino seco y los especiales
 .por_calidad <- function(datos, periodo, sucursal) {
   datos <- datos[datos$Sucursal == sucursal, ]
-  datos$Grupo <- ifelse(datos$Pergamino == "PERGAMINO SECO", "PERGAMINO SECO", "OTROS PERGAMINOS")
-  sumar <- function(desde, hasta) {
-    x <- .en_periodo(datos, desde, hasta)
-    list(x$Kilos, x$Grupo, x$Calidad)
-  }
-  vigente <- sumar(periodo$desde, periodo$hasta)
-  anterior <- sumar(periodo$desde_ant, periodo$hasta_ant)
-  x <- data.frame(Grupo = c(vigente[[2]], anterior[[2]]), Calidad = c(vigente[[3]], anterior[[3]]),
-                  Kilos = c(vigente[[1]], 0 * anterior[[1]]), Anterior = c(0 * vigente[[1]], anterior[[1]]))
+  datos$Clave <- paste(datos$Pergamino, datos$Calidad, sep = "|")
+  claves <- unique(datos[c("Clave", "Pergamino", "Calidad")])
+  kilos <- lapply(.cuatro_periodos(periodo), function(p) {
+    x <- .en_periodo(datos, p$desde, p$hasta)
+    unname(tapply(x$Kilos, factor(x$Clave, claves$Clave), sum, default = 0))
+  })
+  x <- data.frame(Grupo = claves$Pergamino, Calidad = claves$Calidad, kilos)
+  x <- x[rowSums(abs(x[names(kilos)])) > 0, ]
   if (!nrow(x)) return(NULL)
-  x <- stats::aggregate(x[c("Kilos", "Anterior")], x[c("Grupo", "Calidad")], sum)
-  x <- x[x$Kilos != 0 | x$Anterior != 0, ]
-  if (!nrow(x)) return(NULL)
-  x$Participacion <- .dividir(x$Kilos, sum(x$Kilos))
-  x[order(x$Grupo != "PERGAMINO SECO", -x$Kilos, x$Calidad), ]
+  x[order(x$Grupo != "PERGAMINO SECO", -x$Acum, x$Calidad), ]
 }
 
 # Presentación ----
@@ -82,8 +81,14 @@
   paste0(.con_signo(100 * cambio, "numero"), ifelse(is.finite(cambio), " pp", ""))
 }
 
+## Verde si el cambio favorece y rojo si no. `bueno`: 1 si subir es favorable, -1 si no y 0 si no se califica
+.color_cambio <- function(cambio, bueno = 1) {
+  ifelse(!is.finite(cambio) | cambio == 0 | bueno == 0, "#6C757D", .color_signo(cambio * bueno))
+}
+
 ## Títulos de los cuatro periodos
 .titulos_periodos <- function(periodo) .titulos_costos(periodo)[c("Mes", "Acum", "MesAnt", "AcumAnt")]
+.titulos_variacion <- c(VarMes = "Var. mes", VarAcum = "Var. acum.")
 
 .grupos_producto <- function(producto) {
   convencionales <- c("EXCELSOS", "SUPREMOS, DUNKIN Y MILLSTONE", "PRODUCTO DE COLOMBIA", "PRACTICES", "4C Y CRECER")
@@ -92,7 +97,10 @@
     ifelse(producto == "CONSUMOS Y PASILLAS SACOS DE 70KG", "COPRODUCTOS", producto)))
 }
 
-.colores_serie <- c("#25658A", "#F39C12", "#1A7A5E", "#8E99A8", "#DA291C", "#6F4E9B", "#212529")
+## Rojos y grises corporativos, con cafés de apoyo. Cada grupo de producto conserva siempre su color
+.colores_serie <- c("#DA291C", "#495057", "#B08968", "#7A1712", "#A1A1A1", "#E6A19A", "#5C4033", "#D6D6D6")
+.colores_grupo <- c("DIFERENCIADOS" = "#DA291C", "CONVENCIONALES" = "#495057", "A LA MEDIDA" = "#7A1712",
+                    "COPRODUCTOS" = "#B08968", "TRILLAS PARA TERCEROS" = "#C8C8C8")
 
 ## Participación de cada grupo en los cuatro periodos; un periodo sin un total positivo queda vacío
 .grafica_distribucion <- function(datos, titulos, agrupar) {
@@ -102,17 +110,23 @@
   shiny::validate(shiny::need(nrow(valores), "No hay registros en estos periodos."))
   total <- colSums(valores)
   partes <- sweep(valores, 2, ifelse(total > 0, total, NA), "/")
+  colores <- rep_len(.colores_serie, nrow(partes))
+  if (all(rownames(partes) %in% names(.colores_grupo))) colores <- unname(.colores_grupo[rownames(partes)])
   periodos <- factor(titulos, rev(titulos))
   grafica <- plotly::plot_ly(height = 300)
   for (i in seq_len(nrow(partes))) {
+    # El porcentaje va dentro de la barra cuando cabe
+    texto <- ifelse(is.finite(partes[i, ]) & partes[i, ] >= 0.08, .formatear(partes[i, ], "porcentaje"), "")
+    claro <- colores[i] %in% c("#C8C8C8", "#D6D6D6", "#E6A19A", "#A1A1A1", "#B08968")
     grafica <- plotly::add_bars(grafica, x = partes[i, ], y = periodos, name = rownames(partes)[i], orientation = "h",
-      marker = list(color = .colores_serie[(i - 1) %% length(.colores_serie) + 1]), hoverinfo = "text",
+      marker = list(color = colores[i], line = list(color = "#FFFFFF", width = 1)), hoverinfo = "text",
       hovertext = paste0(titulos, "<br><b>", rownames(partes)[i], "</b>: ", .porcentaje(partes[i, ])),
-      textposition = "none")
+      text = texto, textposition = "inside", insidetextanchor = "middle", textangle = 0,
+      textfont = list(color = if (claro) "#212529" else "#FFFFFF", size = 11))
   }
   grafica <- plotly::layout(grafica, barmode = "stack", margin = list(l = 10, r = 10, t = 10),
     xaxis = list(title = "", tickformat = ",.0%"), yaxis = list(title = ""),
-    legend = list(orientation = "h", y = -0.15))
+    legend = list(orientation = "h", y = -0.15, traceorder = "normal"))
   plotly::config(grafica, displayModeBar = FALSE)
 }
 
@@ -125,17 +139,17 @@
   ayuda <- function(nombre, valor) {
     paste0(datos$Mes, "<br>", nombre, ": <b>", .formatear(valor, indicador$formato), "</b>")
   }
+  linea <- function(grafica, valor, nombre, color, tipo = "solid") {
+    plotly::add_trace(grafica, y = valor / escala, name = nombre, type = "scatter", mode = "lines+markers",
+      line = list(color = color, dash = tipo), marker = list(color = color), hoverinfo = "text",
+      hovertext = ayuda(nombre, valor))
+  }
   grafica <- plotly::plot_ly(x = meses, height = 320)
-  grafica <- plotly::add_bars(grafica, y = datos$Valor / escala, name = anho, marker = list(color = "#25658A"),
+  grafica <- plotly::add_bars(grafica, y = datos$Valor / escala, name = anho, marker = list(color = "#DA291C"),
     hoverinfo = "text", hovertext = ayuda(anho, datos$Valor), textposition = "none")
-  grafica <- plotly::add_trace(grafica, y = datos$Anterior / escala, name = periodo$anho_ant, type = "scatter",
-    mode = "lines+markers", line = list(color = "#8E99A8"), marker = list(color = "#8E99A8"), hoverinfo = "text",
-    hovertext = ayuda(paste("Mismo mes de", periodo$anho_ant), datos$Anterior))
+  grafica <- linea(grafica, datos$Anterior, periodo$anho_ant, "#8E99A8")
   if (!is.null(datos$Comparado)) {
-    grafica <- plotly::add_trace(grafica, y = datos$Comparado / escala, name = indicador$comparar$nombre,
-      type = "scatter", mode = "lines+markers", line = list(color = "#DA291C", dash = "dash"),
-      marker = list(color = "#DA291C"), hoverinfo = "text",
-      hovertext = ayuda(indicador$comparar$nombre, datos$Comparado))
+    grafica <- linea(grafica, datos$Comparado, indicador$comparar$nombre, "#212529", "dash")
   }
   # Un porcentaje alto no se distinguiría desde cero
   bajo <- min(c(datos$Valor, datos$Anterior, datos$Comparado), na.rm = TRUE)
@@ -147,16 +161,27 @@
   plotly::config(grafica, displayModeBar = FALSE)
 }
 
-## Una tabla de textos ya con formato: el total en negrilla, el año anterior en gris y los textos a la izquierda
-.tabla_textos <- function(id, datos, titulos, ...) {
+## Una tabla de textos ya con formato: el total en negrilla, el año anterior en gris, las variaciones en su color y los
+## textos a la izquierda. `bueno` es uno para toda la tabla o uno por concepto
+.tabla_textos <- function(id, datos, titulos, ..., bueno = 1) {
   estilo <- function(valor, indice, columna) {
     primera <- datos()[[1]][indice]
-    list(fontWeight = if (primera %in% c("TOTAL", "ACUMULADO") || startsWith(primera, "7. ")) "bold",
-         color = if (columna %in% c("MesAnt", "AcumAnt", "Anterior")) "#6C757D")
+    negrilla <- if (primera %in% c("TOTAL", "ACUMULADO") || startsWith(primera, "7. ")) "bold"
+    signo <- if (length(bueno) > 1) bueno[[primera]] else bueno
+    if (startsWith(columna, "Var")) {
+      cambio <- switch(substr(valor, 1, 1), "+" = 1, "-" = -1, 0)
+      return(list(fontWeight = negrilla, color = .color_cambio(cambio, signo)))
+    }
+    if (columna == "Cumplimiento") {
+      parte <- suppressWarnings(as.numeric(gsub("[%,]", "", valor))) / 100
+      cumple <- if (signo > 0) parte >= 1 else parte <= .limite_ejecucion
+      return(list(fontWeight = negrilla, color = if (!is.na(parte)) if (cumple) "#1A7A5E" else "#C0392B"))
+    }
+    list(fontWeight = negrilla, color = if (columna %in% c("MesAnt", "AcumAnt", "Anterior")) "#6C757D")
   }
-  columnas <- c("Concepto", "Mes", "Valor", "Acum", "MesAnt", "AcumAnt", "Anterior", "Variacion", "Comparado",
-                "Cumplimiento", "Participacion", "Producto", "CostoEstandar", "Sacos", "Ingresos", "Costos", "Utilidad",
-                "PorSaco", "Rubro", "Subgrupo", "Calculo", "Calidad", "Kilos")
+  columnas <- c("Concepto", "Mes", "Valor", "Acum", "MesAnt", "AcumAnt", "Anterior", "Variacion", "VarMes", "VarAcum",
+                "Comparado", "Cumplimiento", "Participacion", "Producto", "CostoEstandar", "Sacos", "Ingresos",
+                "Costos", "Utilidad", "PorSaco", "Rubro", "Subgrupo", "Calculo")
   racafeModulos::TablaVancouver(id, data = datos, sortable = FALSE, searchable = FALSE, descargable = FALSE,
     page_size = .sin_paginas, tabla_fn = .tabla_base,
     col_specs = sapply(columnas, function(x) {
@@ -165,35 +190,91 @@
     etiquetas_fn = function(x) as.list(titulos()[x]), ...)
 }
 
+## Los cuatro periodos con sus dos variaciones, ya con formato
+.textos_periodos <- function(x, formato = x$Formato) {
+  dar <- function(valor) unname(mapply(.formatear, valor, formato))
+  variar <- function(valor, anterior) {
+    unname(mapply(function(a, b, f) .texto_cambio(.cambio(a, b, f), f), valor, anterior, formato))
+  }
+  data.frame(Concepto = x$Concepto, Mes = dar(x$Mes), MesAnt = dar(x$MesAnt), VarMes = variar(x$Mes, x$MesAnt),
+             Acum = dar(x$Acum), AcumAnt = dar(x$AcumAnt), VarAcum = variar(x$Acum, x$AcumAnt))
+}
+
+# Mes a mes, con interruptor para ver el acumulado ----
+.meses_ui <- function(id, titulo = NULL) {
+  ns <- shiny::NS(id)
+  shiny::div(class = "mt-3",
+    if (!is.null(titulo)) shiny::h6(class = "font-weight-bold", shiny::span(titulo)),
+    racafeForms::racafeInputSwitch("acumulado", "Ver acumulado", ns = ns),
+    plotly::plotlyOutput(ns("grafica"), height = "320px"),
+    shiny::div(style = "overflow-x:auto;", .tabla_ui(ns("tabla"))))
+}
+
+## `indicador` es un reactivo: en los costos cambia con el rubro y el punto elegidos
+.meses_server <- function(id, indicador, periodo) {
+  shiny::moduleServer(id, function(input, output, session) {
+    datos <- shiny::reactive(.mes_a_mes(indicador(), periodo(), isTRUE(input$acumulado)))
+    output$grafica <- racafeShiny::racafeRenderPlotly(.grafica_meses(datos(), indicador(), periodo()))
+    .tabla_textos("tabla", shiny::reactive({
+      x <- datos()
+      formato <- indicador()$formato
+      x$Variacion <- .texto_cambio(x$Variacion, formato)
+      for (n in intersect(c("Valor", "Anterior", "Comparado"), names(x))) x[[n]] <- .formatear(x[[n]], formato)
+      if (!is.null(x$Cumplimiento)) x$Cumplimiento <- .formatear(x$Cumplimiento, "porcentaje")
+      x
+    }), shiny::reactive(.titulos_meses(indicador(), periodo())), bueno = shiny::isolate(indicador()$bueno))
+  })
+}
+.titulos_meses <- function(indicador, periodo) {
+  c(Mes = "Mes", Valor = format(periodo$mes, "%Y"), Anterior = periodo$anho_ant, Variacion = "Variación",
+    Comparado = indicador$comparar$nombre, Cumplimiento = "Cumplimiento")
+}
+
+## Hoja de la descarga: los valores en pesos y el % en el título, que deja la columna como porcentaje
+.hoja_meses <- function(indicador, periodo) {
+  x <- .mes_a_mes(indicador, periodo)
+  titulos <- .titulos_meses(indicador, periodo)
+  con_medida <- names(titulos) %in% c("Valor", "Anterior", "Comparado")
+  titulos[con_medida] <- sprintf("%s (%s)", titulos[con_medida], .medida_excel(indicador))
+  titulos[c("Variacion", "Cumplimiento")] <- c("Variación (%)", "Cumplimiento (%)")
+  stats::setNames(x, titulos[names(x)])
+}
+.medida_excel <- function(indicador) {
+  if (indicador$formato == "porcentaje") "%" else if (startsWith(indicador$formato, "miles")) "$COP" else
+    indicador$unidad
+}
+
 # UI ----
 .cajas_indicador <- function(indicador) {
-  c(list(valor = c("Valor del periodo", "chart-simple")),
+  c(list(mes = c("Valor del mes", "calendar-day"), acumulado = c("Acumulado del año", "chart-simple")),
     if (!is.null(indicador$comparar) && indicador$comparar$cumplimiento) {
-      list(comparado = c("Cumplimiento", "gauge-high"))
-    } else if (indicador$sumable) list(promedio = c("Promedio mensual del año", "calculator")),
-    list(mayor = c("Mes más alto del año", "arrow-up")),
-    if (!is.null(indicador$calidades)) list(principal = c("Pergamino seco", "seedling"))
-    else if (!is.null(indicador$desglose)) list(principal = c("Mayor participación", "ranking-star"))
-    else list(menor = c("Mes más bajo del año", "arrow-down")))
+      list(comparado = c("Cumplimiento acumulado", "gauge-high"))
+    } else if (indicador$sumable) list(promedio = c("Promedio mensual del año", "calculator"))
+    else list(menor = c("Mes más bajo del año", "arrow-down")),
+    if (!is.null(indicador$calidades)) list(principal = c("Pergamino seco en el acumulado", "seedling"))
+    else if (!is.null(indicador$desglose)) list(principal = c("Mayor participación acumulada", "ranking-star"))
+    else list(mayor = c("Mes más alto del año", "arrow-up")))
 }
 
 .indicador_ui <- function(id, indicador) {
   ns <- shiny::NS(id)
-  dos <- function(tabla, grafica) {
-    shiny::fluidRow(class = "mt-3", shiny::column(12, class = "col-lg-7", style = "overflow-x:auto;", tabla),
-                    shiny::column(12, class = "col-lg-5", grafica))
-  }
+  tabla <- function(nombre) shiny::div(style = "overflow-x:auto;", .tabla_ui(ns(nombre)))
+  titulo <- function(x) shiny::h6(class = "mt-3 font-weight-bold", shiny::span(x))
   .detalle_ui(ns, .cajas_indicador(indicador), NULL, metodologia = indicador$metodologia,
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       if (!is.null(indicador$calidades)) shiny::tabPanel("Calidades", value = "calidades",
-        dos(.tabla_ui(ns("calidades")), plotly::plotlyOutput(ns("grafica_calidades"), height = "auto"))),
+        shiny::div(class = "mt-3", tabla("calidades")),
+        plotly::plotlyOutput(ns("grafica_calidades"), height = "300px")),
       if (!is.null(indicador$desglose)) shiny::tabPanel("Composición", value = "desglose",
-        dos(.tabla_ui(ns("desglose")), plotly::plotlyOutput(ns("distribucion"), height = "300px"))),
+        shiny::fluidRow(class = "mt-3", shiny::column(12, class = "col-lg-7", tabla("desglose")),
+          shiny::column(12, class = "col-lg-5", plotly::plotlyOutput(ns("distribucion"), height = "300px")))),
       if (!is.null(indicador$adicional)) shiny::tabPanel(indicador$adicional$titulo, value = "adicional",
-        shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("adicional")))),
-      shiny::tabPanel("Mes a mes", value = "meses",
-        plotly::plotlyOutput(ns("grafica_meses"), height = "320px"),
-        shiny::div(style = "overflow-x:auto;", .tabla_ui(ns("meses"))))))
+        lapply(seq_along(indicador$adicional$tablas), function(i) {
+          shiny::tagList(titulo(names(indicador$adicional$tablas)[i]), tabla(paste0("adicional", i)))
+        })),
+      shiny::tabPanel("Mes a mes", value = "meses", lapply(seq_along(indicador$partes), function(i) {
+        .meses_ui(ns(paste0("meses", i)), names(indicador$partes)[i])
+      }))))
 }
 
 # Server ----
@@ -202,38 +283,22 @@
   shiny::moduleServer(id, function(input, output, session) {
     formato <- indicador$formato
     meses <- shiny::reactive(.mes_a_mes(indicador, periodo()))
-    actual <- shiny::reactive(c(Valor = indicador$valor(periodo()), Anterior = indicador$valor(
-      .definir_periodo(periodo()$hasta_ant, periodo()$acumulado))))
-    columna <- shiny::reactive(if (periodo()$acumulado) "Acum" else "Mes")
+    valores <- shiny::reactive(vapply(.cuatro_periodos(periodo()), indicador$valor, 0))
+    lapply(seq_along(indicador$partes), function(i) {
+      .meses_server(paste0("meses", i), shiny::reactive(indicador$partes[[i]]), periodo)
+    })
 
-    ## Mes a mes ----
-    output$grafica_meses <- racafeShiny::racafeRenderPlotly(.grafica_meses(meses(), indicador, periodo()))
-    titulos_meses <- shiny::reactive(c(Mes = "Mes", Valor = format(periodo()$mes, "%Y"), Anterior = periodo()$anho_ant,
-      Variacion = "Variación", Comparado = indicador$comparar$nombre, Cumplimiento = "Cumplimiento"))
-    .tabla_textos("meses", shiny::reactive({
-      x <- meses()
-      x$Variacion <- .texto_cambio(x$Variacion, formato)
-      for (n in intersect(c("Valor", "Anterior", "Comparado"), names(x))) x[[n]] <- .formatear(x[[n]], formato)
-      if (!is.null(x$Cumplimiento)) x$Cumplimiento <- .formatear(x$Cumplimiento, "porcentaje")
-      x
-    }), titulos_meses)
-
-    ## Composición ----
+    ## Composición y tablas adicionales ----
     tabla_periodos <- function(nombre, tabla) {
       datos <- shiny::reactive(.desglosar(tabla, periodo(), sucursal))
-      .tabla_textos(nombre, shiny::reactive({
-        x <- datos()
-        formatear <- function(valor) mapply(.formatear, valor, x$Formato, USE.NAMES = FALSE)
-        ant <- paste0(columna(), "Ant")
-        cambio <- mapply(function(a, b, f) .texto_cambio(.cambio(a, b, f), f), x[[columna()]], x[[ant]], x$Formato)
-        data.frame(Concepto = x$Concepto, lapply(x[c("Mes", "Acum", "MesAnt", "AcumAnt")], formatear),
-                   Variacion = unname(cambio))
-      }), shiny::reactive(c(Concepto = " ", .titulos_periodos(periodo()),
-                            Variacion = if (periodo()$acumulado) "Var. acumulada" else "Var. del mes")))
+      .tabla_textos(nombre, shiny::reactive(.textos_periodos(datos())), bueno = indicador$bueno,
+        shiny::reactive(c(Concepto = " ", .titulos_periodos(periodo()), .titulos_variacion)))
       datos
     }
     desglose <- if (!is.null(indicador$desglose)) tabla_periodos("desglose", indicador$desglose)
-    adicional <- if (!is.null(indicador$adicional)) tabla_periodos("adicional", indicador$adicional$tabla)
+    adicionales <- lapply(seq_along(indicador$adicional$tablas), function(i) {
+      tabla_periodos(paste0("adicional", i), indicador$adicional$tablas[[i]])
+    })
     if (!is.null(desglose)) output$distribucion <- racafeShiny::racafeRenderPlotly(
       .grafica_distribucion(desglose(), .titulos_periodos(periodo()), indicador$agrupar))
 
@@ -242,11 +307,11 @@
       abiertos <- shiny::reactiveVal(character())
       shiny::observeEvent(apertura(), abiertos(character()))
       calidades <- shiny::reactive(.por_calidad(indicador$calidades, periodo(), sucursal))
+      cortes <- c("Mes", "MesAnt", "Acum", "AcumAnt")
       arbol <- shiny::reactive({
         x <- shiny::req(calidades())
         fila <- function(tipo, id, nombre, datos) {
-          data.frame(Tipo = tipo, Id = id, Calidad = nombre, Kilos = sum(datos$Kilos),
-                     Participacion = sum(datos$Participacion), Anterior = sum(datos$Anterior))
+          data.frame(Tipo = tipo, Id = id, Calidad = nombre, as.list(colSums(datos[cortes])))
         }
         bloques <- lapply(unique(x$Grupo), function(grupo) {
           datos <- x[x$Grupo == grupo, ]
@@ -257,22 +322,30 @@
             fila("Calidad", datos$Calidad[i], paste0("\u2003\u2003", datos$Calidad[i]), datos[i, ])
           })))
         })
-        do.call(rbind, c(bloques, list(fila("Total", "", "TOTAL", x))))
+        x <- do.call(rbind, c(bloques, list(fila("Total", "", "TOTAL", x))))
+        total <- x[nrow(x), ]
+        x$PartMes <- .dividir(x$Mes, total$Mes)
+        x$PartAcum <- .dividir(x$Acum, total$Acum)
+        x$VarMes <- .cambio(x$Mes, x$MesAnt, "coma")
+        x$VarAcum <- .cambio(x$Acum, x$AcumAnt, "coma")
+        x
       })
       estilo <- function(valor, indice, nombre) {
-        list(fontWeight = if (arbol()$Tipo[indice] != "Calidad") "bold", color = if (nombre == "Anterior") "#6C757D")
+        list(fontWeight = if (arbol()$Tipo[indice] != "Calidad") "bold",
+             color = if (startsWith(nombre, "Var")) .color_cambio(valor) else if (endsWith(nombre, "Ant")) "#6C757D")
       }
-      especificaciones <- list(Calidad = .especificar("Calidad", align = "left", style = estilo),
-        Kilos = .especificar("Kilos", "kilos", align = "right", style = estilo),
-        Participacion = .especificar("Participación", "porcentaje", align = "right", style = estilo),
-        Anterior = .especificar("Año anterior", "kilos", align = "right", style = estilo),
-        Variacion = .especificar("Variación", align = "right", style = estilo))
-      tabla <- racafeModulos::TablaVancouver("calidades", data = shiny::reactive({
-        x <- arbol()
-        x$Variacion <- .texto_cambio(.cambio(x$Kilos, x$Anterior, "coma"), "coma")
-        x
-      }), columnas = names(especificaciones), col_specs = especificaciones, modo_seleccion = "fila", sortable = FALSE,
-        searchable = FALSE, descargable = FALSE, page_size = .sin_paginas,
+      columnas <- c("Calidad", "Mes", "PartMes", "MesAnt", "VarMes", "Acum", "PartAcum", "AcumAnt", "VarAcum")
+      especificaciones <- sapply(columnas, function(x) {
+        tipo <- if (x == "Calidad") "texto" else if (startsWith(x, "Part")) "porcentaje" else "kilos"
+        celda <- if (startsWith(x, "Var")) list(cell = function(valor, ...) .texto_cambio(valor, "coma"))
+        utils::modifyList(.especificar(NULL, tipo, align = if (x == "Calidad") "left" else "right", style = estilo),
+                          c(celda, list()))
+      }, simplify = FALSE)
+      tabla <- racafeModulos::TablaVancouver("calidades", data = arbol, columnas = columnas,
+        col_specs = especificaciones, modo_seleccion = "fila", sortable = FALSE, searchable = FALSE,
+        descargable = FALSE, page_size = .sin_paginas, tabla_fn = .tabla_base,
+        etiquetas_fn = function(x) as.list(c(Calidad = "Kilos por calidad", PartMes = "Part. mes",
+          PartAcum = "Part. acum.", .titulos_periodos(periodo()), .titulos_variacion)[x]),
         footer = "Seleccione un grupo para ver sus calidades exactas, también en la gráfica.")
       shiny::observeEvent(tabla$seleccion(), {
         fila <- tabla$seleccion()$fila
@@ -280,86 +353,76 @@
         if (fila$Tipo == "Grupo") abiertos(.alternar(abiertos(), fila$Id))
       })
       output$grafica_calidades <- racafeShiny::racafeRenderPlotly({
-        x <- arbol()
         # Un grupo abierto se reemplaza por sus calidades
-        x <- x[(x$Tipo == "Grupo" & !x$Id %in% abiertos()) | x$Tipo == "Calidad", ]
-        x <- x[x$Kilos != 0 & is.finite(x$Participacion), ]
-        shiny::validate(shiny::need(nrow(x), "No hay kilos en el periodo."))
-        x <- x[order(-x$Kilos), ]
-        texto <- paste0(.porcentaje(x$Participacion), " (", .formatear(x$Kilos, "coma"), " kg)")
-        .barras(x$Id, x$Participacion, .porcentaje(x$Participacion), paste0(x$Id, "<br>", texto),
-          "#25658A", "Participación en los kilos")
+        x <- arbol()[(arbol()$Tipo == "Grupo" & !arbol()$Id %in% abiertos()) | arbol()$Tipo == "Calidad", ]
+        names(x)[names(x) == "Id"] <- "Concepto"
+        .grafica_distribucion(x, .titulos_periodos(periodo()), identity)
       })
     }
 
     ## Cajas ----
-    .cajas_server(names(.cajas_indicador(indicador)), shiny::reactive({
-      x <- meses()
-      if (!any(is.finite(c(x$Valor, x$Anterior)))) return(NULL)
-      acumulado <- utils::tail(x, 1)
-      del_anho <- x[x$Mes != "ACUMULADO" & is.finite(x$Valor), ]
-      extremo <- function(cual) {
-        if (nrow(del_anho)) .formatear(del_anho$Valor[cual(del_anho$Valor)], formato) else "\u2014"
-      }
-      c(list(valor = .formatear(actual()[["Valor"]], formato), mayor = extremo(which.max), menor = extremo(which.min),
-             promedio = .formatear(acumulado$Valor / (nrow(x) - 1), formato)),
-        if (!is.null(x$Cumplimiento)) list(comparado = .porcentaje(.dividir(actual()[["Valor"]],
-                                                                            indicador$comparar$valor(periodo())))),
-        list(principal = principal()$valor))
-    }), shiny::reactive({
-      x <- meses()
-      del_anho <- x[x$Mes != "ACUMULADO" & is.finite(x$Valor), ]
-      extremo <- function(cual) if (nrow(del_anho)) del_anho$Mes[cual(del_anho$Valor)] else ""
-      cambio <- .texto_cambio(.cambio(actual()[["Valor"]], actual()[["Anterior"]], formato), formato)
-      list(valor = paste0(periodo()$anho_ant, ": ", .formatear(actual()[["Anterior"]], formato), " (", cambio, ")"),
-           mayor = extremo(which.max), menor = extremo(which.min),
-           promedio = paste("Acumulado:", .formatear(utils::tail(x$Valor, 1), formato)),
-           comparado = if (!is.null(x$Cumplimiento)) paste0(indicador$comparar$nombre, ": ", .formatear(
-             indicador$comparar$valor(periodo()), formato)),
-           principal = principal()$nota)
-    }))
+    del_anho <- shiny::reactive(meses()[meses()$Mes != "ACUMULADO" & is.finite(meses()$Valor), ])
+    extremo <- function(cual) {
+      if (!nrow(del_anho())) return(list(valor = "\u2014", nota = ""))
+      i <- cual(del_anho()$Valor)
+      list(valor = .formatear(del_anho()$Valor[i], formato), nota = del_anho()$Mes[i])
+    }
     principal <- shiny::reactive({
       if (!is.null(indicador$calidades)) {
-        x <- calidades()
-        seco <- x$Grupo == "PERGAMINO SECO"
-        return(list(valor = .porcentaje(sum(x$Participacion[seco])),
-                    nota = paste("Kilos:", .formatear(sum(x$Kilos[seco]), "coma"))))
+        seco <- calidades()$Grupo == "PERGAMINO SECO"
+        kilos <- sum(calidades()$Acum[seco])
+        return(list(valor = .porcentaje(.dividir(kilos, sum(calidades()$Acum))),
+                    nota = paste("Kilos:", .formatear(kilos, "coma"))))
       }
       if (is.null(desglose)) return(NULL)
       x <- desglose()
-      total <- x[[columna()]][x$Concepto == "TOTAL"]
+      total <- x$Acum[x$Concepto == "TOTAL"]
       x <- x[x$Concepto != "TOTAL", ]
-      i <- which.max(x[[columna()]])
-      if (!length(i) || !x[[columna()]][i] > 0) return(list(valor = "\u2014", nota = "Sin registros en el periodo"))
-      list(valor = .porcentaje(.dividir(x[[columna()]][i], total)), nota = x$Concepto[i])
+      i <- which.max(x$Acum)
+      if (!length(i) || !x$Acum[i] > 0) return(list(valor = "\u2014", nota = "Sin registros en el año"))
+      list(valor = .porcentaje(.dividir(x$Acum[i], total)), nota = x$Concepto[i])
     })
+    .cajas_server(names(.cajas_indicador(indicador)), shiny::reactive({
+      if (!any(is.finite(c(meses()$Valor, meses()$Anterior)))) return(NULL)
+      x <- valores()
+      c(list(mes = .formatear(x[["Mes"]], formato), acumulado = .formatear(x[["Acum"]], formato),
+             promedio = .formatear(x[["Acum"]] / as.integer(format(periodo()$mes, "%m")), formato),
+             mayor = extremo(which.max)$valor, menor = extremo(which.min)$valor, principal = principal()$valor),
+        if (!is.null(meses()$Cumplimiento)) list(comparado = .porcentaje(utils::tail(meses()$Cumplimiento, 1))))
+    }), shiny::reactive({
+      x <- valores()
+      anterior <- function(corte) {
+        cambio <- .cambio(x[[corte]], x[[paste0(corte, "Ant")]], formato)
+        .con_cambio(paste0(.titulos_periodos(periodo())[[paste0(corte, "Ant")]], ": ",
+                           .formatear(x[[paste0(corte, "Ant")]], formato)), cambio, formato, indicador$bueno)
+      }
+      list(mes = anterior("Mes"), acumulado = anterior("Acum"), promedio = "Acumulado sobre los meses del año",
+           mayor = extremo(which.max)$nota, menor = extremo(which.min)$nota, principal = principal()$nota,
+           comparado = if (!is.null(meses()$Cumplimiento)) paste0(indicador$comparar$nombre, ": ", .formatear(
+             utils::tail(meses()$Comparado, 1), formato)))
+    }))
 
     ## Descarga: valores en pesos ----
     output$excel <- shiny::downloadHandler(
       filename = function() .nombre_archivo(indicador$archivo, sucursal),
       content = function(file) {
-        # El % en el título deja la columna como porcentaje
-        medida <- if (formato == "porcentaje") "%" else indicador$unidad_excel
-        x <- meses()
-        titulos <- titulos_meses()
-        con_medida <- names(titulos) %in% c("Valor", "Anterior", "Comparado")
-        titulos[con_medida] <- sprintf("%s (%s)", titulos[con_medida], medida)
-        titulos[c("Variacion", "Cumplimiento")] <- c("Variación (%)", "Cumplimiento (%)")
         periodos <- function(datos, medida = NULL) {
           columnas <- .titulos_periodos(periodo())
           datos$Concepto <- sub("MILES DE ", "", datos$Concepto, fixed = TRUE)
           stats::setNames(datos[c("Concepto", names(columnas))],
                           c("Concepto", paste0(columnas, if (!is.null(medida)) sprintf(" (%s)", medida))))
         }
-        hojas <- list(
-          Calidades = if (!is.null(indicador$calidades) && !is.null(calidades())) stats::setNames(
-            calidades()[c("Grupo", "Calidad", "Kilos", "Participacion", "Anterior")],
-            c("Grupo", "Calidad", "Kilos", "Participación (%)", "Kilos del año anterior")),
-          Composicion = if (!is.null(desglose)) periodos(desglose(), medida),
-          Adicional = if (!is.null(adicional)) periodos(adicional()),
-          Meses = stats::setNames(x, titulos[names(x)]),
-          Nota = .nota_excel(periodo(), sucursal, indicador$metodologia))
-        .guardar_excel(Filter(Negate(is.null), hojas), file, decimales = "Adicional")
+        nombres <- names(indicador$partes)
+        hojas <- c(
+          list(Calidades = if (!is.null(indicador$calidades) && !is.null(calidades())) stats::setNames(
+                 calidades()[c("Grupo", "Calidad", names(.titulos_periodos(periodo())))],
+                 c("Grupo", "Calidad", paste(.titulos_periodos(periodo()), "(Kilos)"))),
+               Composicion = if (!is.null(desglose)) periodos(desglose(), .medida_excel(indicador))),
+          stats::setNames(lapply(adicionales, function(x) periodos(x())), names(indicador$adicional$tablas)),
+          stats::setNames(lapply(indicador$partes, .hoja_meses, periodo()),
+                          if (is.null(nombres)) "Meses" else paste("Meses", nombres)),
+          list(Nota = .nota_excel(periodo(), sucursal, indicador$metodologia)))
+        .guardar_excel(Filter(Negate(is.null), hojas), file, decimales = names(indicador$adicional$tablas))
       })
   })
 }

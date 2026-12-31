@@ -35,7 +35,7 @@
     shiny::fluidRow(lapply(names(cajas), function(x) {
       shiny::column(12, class = "col-md-6 col-lg-3", racafeModulos::cajaValor_ui(ns(x), icono = cajas[[x]][[2]],
         texto = cajas[[x]][[1]], mostrar_boton = FALSE, compact = TRUE,
-        footer = shiny::textOutput(ns(paste0(x, "_nota")), inline = TRUE)))
+        footer = shiny::uiOutput(ns(paste0(x, "_nota")), inline = TRUE)))
     })),
     racafeForms::racafeActionBar(
       left = shiny::div(class = "d-flex flex-wrap align-items-center", style = "gap:10px;", filtros,
@@ -78,17 +78,24 @@
   lapply(nombres, function(x) {
     racafeModulos::cajaValor_server(x, shiny::reactive(valores()[[x]]), formato = "coma",
                                     formatear = function(valor) if (length(valor)) valor else "\u2014")
-    output[[paste0(x, "_nota")]] <- shiny::renderText(if (!is.null(valores())) notas()[[x]])
+    output[[paste0(x, "_nota")]] <- racafeShiny::racafeRenderUI(
+      if (!is.null(valores())) notas()[[x]])
   })
   output$vacio <- racafeShiny::racafeRenderUI(
     if (is.null(valores())) racafeForms::racafeNoticeList("No hay registros en el periodo."))
 }
 
+## Texto con la variación al final, en su color
+.con_cambio <- function(texto, cambio, formato = "coma", bueno = 1) {
+  if (!is.finite(cambio)) return(texto)
+  shiny::tagList(paste0(texto, " "),
+                 .resaltar(paste0("(", .texto_cambio(cambio, formato), ")"), .color_cambio(cambio, bueno)))
+}
+
 ## Valor del mismo periodo del año anterior y su variación
-.nota_anterior <- function(valor, anterior, periodo, formato = "coma") {
-  variacion <- .dividir(valor - anterior, anterior)
-  paste0(periodo$anho_ant, ": ", .formatear(anterior, formato),
-         if (is.finite(variacion)) paste0(" (", .con_signo(variacion, "porcentaje"), ")"))
+.nota_anterior <- function(valor, anterior, periodo, formato = "coma", bueno = 1) {
+  .con_cambio(paste0(periodo$anho_ant, ": ", .formatear(anterior, formato)), .dividir(valor - anterior, anterior),
+              bueno = bueno)
 }
 
 .anterior <- function(datos, periodo, sucursal, columna = "Valor") {
