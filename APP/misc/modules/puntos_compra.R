@@ -88,26 +88,35 @@
              PorSaco = x[, "UtilidadSaco"])
 }
 
-## Resumen de la vista: el mes y el acumulado de cada punto y, si hay más de uno, su total
-.resumen_puntos <- function(sucursal, periodo) {
-  puntos <- .puntos_trilladora(sucursal)
-  campos <- c("Sacos", "Ingresos", "Costos", "Utilidad", "UtilidadSaco")
-  puntos <- c(puntos, if (length(puntos) > 1) "TOTAL")
-  corte <- function(prefijo, acumulado) {
-    x <- vapply(puntos, function(p) .resultado_punto(sucursal, p, .definir_periodo(periodo$mes, acumulado))[campos],
-                numeric(5))
-    stats::setNames(as.data.frame(t(x)), paste0(prefijo, campos))
-  }
-  data.frame(Punto = puntos, corte("Mes", FALSE), corte("Acum", TRUE), row.names = NULL)
+## Tabla de la vista: indicadores de cada punto en los cuatro periodos. `sentido` califica la variación y
+## `pestana` es la que abre el detalle
+.campos_punto <- data.frame(campo = c("Sacos", "Ingresos", "Costos", "Utilidad", "UtilidadSaco"),
+  indicador = c("Sacos", "Ingresos", "Costos", "Utilidad", "Utilidad por saco"),
+  formato = c("coma", "miles", "miles", "miles", "dinero"), sentido = c(0, 1, -1, 1, 1),
+  pestana = c("calculo", "ingresos", "costos", "calculo", "calculo"))
+.tabla_puntos <- function(sucursal, puntos, periodos, campos = .campos_punto) {
+  columnas <- c("mes", "acum", "mes_ant", "acum_ant")
+  do.call(rbind, lapply(puntos, function(punto) {
+    # Un periodo sin entradas ni costos no es un cero: va con guion y no se puede seleccionar
+    valores <- lapply(periodos, function(p) {
+      hay <- nrow(.del_punto(ingresos_puntos, sucursal, punto, p)) + nrow(.del_punto(costos_puntos, sucursal, punto, p))
+      if (hay) unname(.resultado_punto(sucursal, punto, p)[campos$campo]) else rep(NA_real_, nrow(campos))
+    })
+    color <- lapply(valores, function(x) {
+      ifelse(startsWith(campos$campo, "Utilidad") & is.finite(x) & x != 0, .color_signo(x), NA_character_)
+    })
+    data.frame(id = paste(punto, campos$campo), grupo = punto, campos, stats::setNames(valores, columnas),
+               stats::setNames(color, paste0("color_", columnas)),
+               stats::setNames(lapply(valores, is.finite), paste0("seleccionable_", columnas)))
+  }))
 }
 
-## Puntos con costos pero sin entradas: no salen en la tabla y sin este aviso su total no cuadra con la caja
-.costos_sin_entradas <- function(sucursal, periodo) {
-  x <- .en_periodo(costos_puntos[costos_puntos$Sucursal == sucursal, ], periodo$desde, periodo$hasta)
-  x <- x[!x$PuntoCompra %in% .puntos_trilladora(sucursal), ]
-  if (!nrow(x)) return(NULL)
-  sprintf("No incluye puntos sin entradas de café: %s, con costos acumulados de %s miles de $COP.",
-          paste(sort(unique(x$PuntoCompra)), collapse = ", "), .formatear(sum(x$Valor), "miles"))
+## Puntos con costos pero sin entradas: no se les mide utilidad y sin ellos el total no cuadra con la caja
+.puntos_sin_entradas <- function(sucursal, periodos) {
+  con_costos <- unlist(lapply(periodos[c("Acum", "AcumAnt")], function(p) {
+    .en_periodo(costos_puntos[costos_puntos$Sucursal == sucursal, ], p$desde, p$hasta)$PuntoCompra
+  }))
+  sort(setdiff(con_costos, .puntos_trilladora(sucursal)))
 }
 
 # UI ----

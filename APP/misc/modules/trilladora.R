@@ -4,7 +4,6 @@
 ## Una sucursal solo ve los puntos de compra que tiene
 .tiene_puntos <- function(sucursal) any(costos_puntos$Sucursal == sucursal) || length(.puntos_trilladora(sucursal)) > 0
 
-.corto_periodo <- function(p) paste0(if (p$acumulado) "Acum. ", .mes_corto(p$mes))
 ## En las cajas el periodo va sin abreviaturas
 .largo_periodo <- function(p) {
   mes <- .definir_periodo(p$mes, FALSE)$titulo
@@ -289,7 +288,11 @@
       filas("financiera")[-1]),
     if (length(.puntos_trilladora(sucursal))) seccion("puntos",
       ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
-      shiny::div(style = "overflow-x:auto;", shiny::uiOutput(ns("tabla_puntos-tabla")))),
+      tabla("puntos"), shiny::uiOutput(ns("tabla_sin_entradas"), class = "mt-3"),
+      .nota("Sacos de 70 kg. Ingresos, costos y utilidad en miles de $COP; utilidad por saco en $COP.",
+            "Debajo de cada valor del año, su variación frente al mismo periodo del año anterior.",
+            "Un guion indica que no hay información.",
+            "Seleccione un valor para ver cómo se calcula y su detalle.")),
     seccion("otros", subtitulo("Talento humano"), filas("otros"),
       subtitulo("Último cierre disponible", .ayuda("Origen de los datos", .fuentes$cierre)),
       shiny::fluidRow(lapply(names(.cierres), function(nombre) {
@@ -441,42 +444,31 @@
     if (length(.puntos_trilladora(sucursal))) {
       punto <- shiny::reactiveVal(NULL)
       .punto_server("detalle_punto", sucursal, punto, corte)
-      campos <- c(Sacos = "Sacos", Ingresos = "Ingresos (miles de $COP)", Costos = "Costos (miles de $COP)",
-                  Utilidad = "Utilidad (miles de $COP)", UtilidadSaco = "Utilidad por saco ($COP)")
-      pestanas <- c(Sacos = "calculo", Ingresos = "ingresos", Costos = "costos", Utilidad = "calculo",
-                    UtilidadSaco = "calculo")
-      titulos <- c(Punto = "Punto de compra", stats::setNames(campos, paste0("Mes", names(campos))),
-                   stats::setNames(campos, paste0("Acum", names(campos))))
-      resumen <- shiny::reactive(.resumen_puntos(sucursal, periodo()))
-      estilo <- function(valor, indice, columna) {
-        list(color = if (grepl("Utilidad", columna)) .color_signo(resumen()[[columna]][indice]),
-             fontWeight = if (resumen()$Punto[indice] == "TOTAL") "bold",
-             background = if (startsWith(columna, "Acum")) "#F1F3F5")
-      }
-      con_grupos <- function(datos, ...) {
-        tabla <- .tabla_base(datos, ..., min_width = "1000px")
-        for (x in list(periodos()$Mes, periodos()$Acum)) {
-          prefijo <- if (x$acumulado) "Acum" else "Mes"
-          tabla <- gt::tab_spanner(tabla, .corto_periodo(x), columns = paste0(prefijo, names(campos)), id = prefijo)
-        }
-        tabla
-      }
-      racafeModulos::TablaVancouverCeldas("tabla_puntos", id_col = "Punto", data = shiny::reactive({
-        x <- resumen()
-        for (columna in names(x)[-1]) x[[columna]] <- .formatear(x[[columna]],
-          if (endsWith(columna, "UtilidadSaco")) "dinero" else if (endsWith(columna, "Sacos")) "coma" else "miles")
-        x
-      }), col_specs = sapply(names(titulos)[-1], function(x) list(style = estilo), simplify = FALSE),
-        datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = con_grupos,
-          etiquetas_fn = function(x) as.list(titulos[x])),
-        footer = shiny::reactive(c(.costos_sin_entradas(sucursal, periodos()$Acum),
-                                    "Seleccione un valor para ver cómo se calcula y su detalle.")),
-        modal_titulo_fn = function(sel) titulo_corte("la utilidad del punto de compra \u2013 ",
-                                                     if (sel$id == "TOTAL") "Todos los puntos" else sel$id),
-        modal_contenido_fn = function(sel) {
-          punto(sel$id)
-          por_corte(.punto_ui(session$ns("detalle_punto"), pestanas[[sub("^(Mes|Acum)", "", sel$col)]]), elegido(sel))
-        })
+      puntos <- .puntos_trilladora(sucursal)
+      utilidad <- shiny::reactive(.tabla_puntos(sucursal, c(puntos, if (length(puntos) > 1) "TOTAL"), periodos()))
+      sin_entradas <- shiny::reactive(.tabla_puntos(sucursal, .puntos_sin_entradas(sucursal, periodos()), periodos(),
+                                                    .campos_punto[.campos_punto$campo == "Costos", ]))
+      output$tabla_puntos <- racafeShiny::racafeRenderUI(
+        racafeModulos::racafeTablaIndicadores(utilidad(), periodo()$mes, evento = session$ns("punto_celda")))
+      ayuda_sin <- .ayuda_caja(c("Tienen costos, pero no han recibido café: no se les mide utilidad.",
+                                 "Sus costos sí están en los costos de puntos de compra de la trilladora."))
+      output$tabla_sin_entradas <- racafeShiny::racafeRenderUI(if (!is.null(sin_entradas()))
+        racafeModulos::racafeTablaIndicadores(sin_entradas(), periodo()$mes, icono = "store", tooltip = ayuda_sin,
+          titulo = "Puntos de compra sin entradas de café", evento = session$ns("punto_celda")))
+      shiny::observeEvent(input$punto_celda, {
+        sel <- input$punto_celda
+        shiny::req(is.list(sel), sel$col %in% c("mes", "acum", "mes_ant", "acum_ant"))
+        filas <- rbind(utilidad(), sin_entradas())
+        fila <- filas[filas$id %in% sel$id, ]
+        shiny::req(nrow(fila) == 1)
+        punto(fila$grupo)
+        contenido <- por_corte(.punto_ui(session$ns("detalle_punto"), fila$pestana),
+          if (startsWith(sel$col, "mes")) "Mensual" else "Acumulado", endsWith(sel$col, "_ant"))
+        shiny::showModal(racafeForms::racafeModalDetail(contenido, size = "ventana", easy_close = TRUE,
+          title = titulo_corte("la utilidad del punto de compra \u2013 ",
+                               if (fila$grupo == "TOTAL") "Todos los puntos" else fila$grupo),
+          footer = racafeForms::racafeModalFooter()))
+      })
     }
   })
 }
