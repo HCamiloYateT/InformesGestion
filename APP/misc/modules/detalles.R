@@ -29,6 +29,12 @@
   shiny::span(paste0("Detalle de ", nombre, " \u2013 ", paste(c(...), collapse = ", "), ". ", periodo$titulo))
 }
 
+## Preloader de una descarga; `id` es el ID completo del botón
+.preloader_descarga <- function(id) {
+  racafeShiny::racafeLoaderUI(startup = FALSE, busy = FALSE, triggers = c(descargar = id),
+    animaciones = list(descargar = racafeShiny::racafePreloaderAnimado("descargar", "Descargando")))
+}
+
 ## `cajas` trae el título y el icono de cada una; `metodologia`, los textos de la ayuda junto a los filtros
 .detalle_ui <- function(ns, cajas, filtros, ..., metodologia = NULL) {
   shiny::tagList(
@@ -43,6 +49,7 @@
       right = shiny::tagAppendAttributes(title = "Descargar en Excel", `aria-label` = "Descargar en Excel",
         racafeForms::racafeButtonDownload("excel", NULL, icon = "circle-down", variant = "ghost", size = "md",
                                           ns = ns))),
+    .preloader_descarga(ns("excel")),
     shiny::uiOutput(ns("vacio")),
     # Con pocas filas, la ayuda abierta quedaría cortada por el borde del detalle
     if (length(metodologia)) shiny::div(style = "min-height:380px;", ...) else shiny::tagList(...))
