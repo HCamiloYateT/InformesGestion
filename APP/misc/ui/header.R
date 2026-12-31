@@ -6,6 +6,8 @@
   # El campo está en el borde derecho: se abre hacia adentro. Se cierra al elegir el mes
   calendario <- gsub('"autoClose":false', '"autoClose":true,"position":"bottom right"',
                      as.character(htmltools::tagAppendAttributes(calendario, class = "mb-0")), fixed = TRUE)
+  # El mes con su abreviatura, no con su número
+  calendario <- gsub('"dateFormat":"MM/yyyy"', '"dateFormat":"MMM yyyy"', calendario, fixed = TRUE)
   htmltools::attachDependencies(shiny::HTML(calendario), dependencias)
 }
 
@@ -35,6 +37,7 @@ header <- bs4Dash::bs4DashNavbar(status = "white", border = FALSE,
     # Los botones de solo icono cambian al pasar el cursor; los meses del calendario, no
     shiny::tags$style(shiny::HTML(paste(
       ".rf-btn.rf-btn--ghost:not(.disabled):not(:disabled):hover{background:#6C757D!important;color:#fff!important;}",
+      "#FT_Mes{text-align:center;}",
       ".rf-calendar.air-datepicker{--adp-cell-background-color-hover:transparent;",
       "--adp-background-color-hover:transparent;}",
       ".air-datepicker-cell.-month-:not(.-selected-):hover{background:transparent;color:inherit;}",

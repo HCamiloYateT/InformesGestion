@@ -717,24 +717,21 @@ costos_puntos <- cont_trilladoras %>%
   group_by(Sucursal, Fecha, PuntoCompra, Grupo, Subgrupo) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
 
-## Mezcla de producción de cada mes con el costo estándar de sus productos
-mezcla_puntos <- produccion %>%
-  group_by(Sucursal, Fecha) %>%
-  mutate(Parte = Valor / sum(Valor), Anho = year(Fecha)) %>%
-  ungroup() %>%
-  inner_join(costo_estandar, by = c("Anho", "Sucursal", "Item" = "Producto"), relationship = "many-to-one") %>%
-  filter(is.finite(Parte), Sucursal %in% entradas_puntos$Sucursal) %>%
-  select(Sucursal, Fecha, Item, Parte, CostoEstandar)
-
-## Ingresos de cada punto: sus sacos de 70 kg con la mezcla de producción y el costo estándar de la trilladora
-mezcla <- mezcla_puntos %>%
-  group_by(Sucursal, Fecha) %>%
-  summarise(ConCosto = sum(Parte), CostoSaco = sum(Parte * CostoEstandar, na.rm = TRUE), .groups = "drop")
+## Ingresos de cada punto: el pergamino recibido, en sacos de excelso, por el costo estándar del excelso
+kilos_saco_excelso <- 96.89 # Kilos de pergamino que rinden un saco de excelso de 70 kg
 
 ingresos_puntos <- entradas_puntos %>%
-  left_join(mezcla, by = c("Sucursal", "Fecha"), relationship = "many-to-one") %>%
-  transmute(Sucursal, Fecha, PuntoCompra, Kilos,
-            Sacos = Kilos / 70 * coalesce(ConCosto, 0), Ingresos = Kilos / 70 * coalesce(CostoSaco, 0))
+  mutate(Anho = year(Fecha)) %>%
+  left_join(filter(costo_estandar, Producto == "EXCELSOS"), by = c("Anho", "Sucursal"),
+            relationship = "many-to-one") %>%
+  mutate(Sacos = Kilos / kilos_saco_excelso, Ingresos = Sacos * coalesce(CostoEstandar, 0))
+
+sin_costo <- ingresos_puntos %>% filter(is.na(CostoEstandar)) %>% distinct(Anho, Sucursal)
+if (nrow(sin_costo)) warning("Puntos de compra sin costo estándar del excelso, no suman ingresos: ",
+                             paste(sin_costo$Anho, sin_costo$Sucursal, collapse = "; "), call. = FALSE)
+
+ingresos_puntos <- select(ingresos_puntos, Sucursal, Fecha, PuntoCompra, Kilos, Sacos, Ingresos)
+rm(sin_costo)
 
 # Cortes y utilidad ----
 ## Cortes de trilla con sus kilos, la merma y el valor obtenido por saco
@@ -827,7 +824,7 @@ utilidad <- bind_rows(Ingresos = ingresos,
          UtNeta = UtAntesCorte + Cortes)
 
 message("Utilidad de las trilladoras en millones:\n", .resumen_anual(utilidad))
-rm(mezcla, cortes_erp, sin_kilos, sin_costo, costo_cisco)
+rm(cortes_erp, sin_kilos, sin_costo, costo_cisco)
 
 # Arenales ----
 ## Sacos de 62,5 kg facturados por producto
@@ -1047,7 +1044,7 @@ ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
 save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, score_mensual,
      produccion, despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica,
      metas_despachos, meta_superiores, metas_superiores, ingresos, costos_fijos, costos_variables, movimientos_costos,
-     entradas_puntos, costos_puntos, ingresos_puntos, mezcla_puntos, cortes, otros_ingresos, otros_costos, utilidad,
+     entradas_puntos, costos_puntos, ingresos_puntos, kilos_saco_excelso, cortes, otros_ingresos, otros_costos, utilidad,
      entradas_arenales, despachos_arenales,
      facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
      cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
