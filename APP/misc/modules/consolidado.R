@@ -61,10 +61,6 @@
   meta_despachos = c("La meta del año se reparte en doce partes iguales: se toma una por cada mes del periodo.",
                      "El total compara solo las trilladoras que tienen meta."),
   oportunidad = "Digitada manualmente por trilladora, la del mes y la acumulada. No tiene un total.",
-  puntos_utilidad = c("Sacos: kilos recibidos en el punto, llevados a sacos de 70 kg.",
-                      "Ingresos: sacos por el costo estándar de la trilladora, según su mezcla de producción.",
-                      "Costos: movimientos contables del centro de costo del punto.",
-                      "Un punto sin entradas de café no aparece."),
   cierre = c("Son del último día procesado en el sistema y no cambian con el mes de análisis.",
              "Café sin negociar: recibido y aún sin precio acordado.",
              "Un guion indica que la trilladora no tiene registro en ese cierre."),
@@ -284,9 +280,10 @@
 
 # Presentación de las tablas ----
 ## Base corporativa: textos a la izquierda y valores a la derecha
-.tabla_base <- function(datos, ...) {
-  racafeShiny::racafeTableVancouver(datos, header_color = "#495057", header_width = 1.5, decimals = NULL,
-                                    align = c("left", rep("right", ncol(datos) - 1)), ...)
+## `font_size` llega de TablaVancouver con 11 px, muy pequeña; aquí todas usan la misma letra
+.tabla_base <- function(datos, ..., font_size = NULL) {
+  racafeShiny::racafeTableVancouver(datos, font_size = 13, header_color = "#495057", header_width = 1.5,
+                                    decimals = NULL, align = c("left", rep("right", ncol(datos) - 1)), ...)
 }
 
 ## Columnas iguales en todas las tablas. Con solo TOTAL se angosta; en pantallas pequeñas se desplaza
@@ -342,10 +339,10 @@
         .botones(ns("periodo"), c("Acumulado", "Mensual")),
         .botones(ns("detalle"), c("Sucursal", "Total")),
         racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns)))),
-    shiny::fluidRow(caja("compras", "Compras (kg)", "scale-balanced"),
-                    caja("despachos", "Despachos (sacos)", "truck"),
-                    caja("fijos", "Costos fijos (miles de $COP)", "coins"),
-                    caja("utilidad", "Utilidad neta (miles de $COP)", "chart-line")),
+    shiny::fluidRow(caja("UtOperacional", "Utilidad operacional (miles de $COP)", "gears"),
+                    caja("UtAntesCorte", "Utilidad antes del corte (miles de $COP)", "scissors"),
+                    caja("Cortes", "Cortes de trilla (miles de $COP)", "filter"),
+                    caja("UtNeta", "Utilidad neta (miles de $COP)", "chart-line")),
     seccion("compras", tabla("compras")),
     seccion("entradas", tabla("entradas"),
       shiny::div(class = "mt-3", shiny::uiOutput(ns("proveedores-tabla"))),
@@ -386,18 +383,15 @@
     output$periodo_titulo <- shiny::renderText(periodo()$titulo)
 
     ## Cajas: total del periodo y el del año anterior
-    caja <- function(nombre, datos, columna, formato = "coma") {
-      total <- function(desde, hasta) .valores(.en_periodo(datos, desde, hasta), columna)[["TOTAL"]]
-      racafeModulos::cajaValor_server(paste0("caja_", nombre), formato = formato,
+    lapply(c("UtOperacional", "UtAntesCorte", "Cortes", "UtNeta"), function(nombre) {
+      total <- function(desde, hasta) .valores(.en_periodo(utilidad, desde, hasta), nombre)[["TOTAL"]]
+      racafeModulos::cajaValor_server(paste0("caja_", nombre), formato = "miles0",
+        formatear = function(x) .resaltar(.formatear(x, "miles0"), .color_signo(x)),
         valor_r = shiny::reactive(total(periodo()$desde, periodo()$hasta)))
       output[[paste0("anterior_", nombre)]] <- shiny::renderText({
-        paste0(periodo()$anho_ant, ": ", .formatear(total(periodo()$desde_ant, periodo()$hasta_ant), formato))
+        paste0(periodo()$anho_ant, ": ", .formatear(total(periodo()$desde_ant, periodo()$hasta_ant), "miles0"))
       })
-    }
-    caja("compras", compras, "Kilos")
-    caja("despachos", despachos, "Valor")
-    caja("fijos", costos_fijos, "Valor", "miles0")
-    caja("utilidad", utilidad, "UtNeta", "miles0")
+    })
 
     ## Tablas: las de esta lista abren un detalle al seleccionar un valor
     # El universo es la celda elegida y el conteo distingue cada apertura

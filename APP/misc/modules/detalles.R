@@ -54,7 +54,7 @@
 }
 
 ## Nota con el tamaño de las notas de las tablas
-.nota <- function(...) racafeForms::racafeNoticeList(c(...), variant = "footnote", font_size = 11)
+.nota <- function(...) racafeForms::racafeNoticeList(c(...), variant = "footnote", font_size = 12)
 
 ## Tabla de un detalle; el buscador, los filtros y la descarga son los del detalle.
 ## Las largas van completas, con desplazamiento y el encabezado siempre visible

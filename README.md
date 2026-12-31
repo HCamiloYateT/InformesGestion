@@ -44,8 +44,8 @@ descarga a la derecha y contenido. Los archivos quedan en pesos.
 - **Puntos de compra:** el mismo detalle de costos fijos (`.costos_server()`), sin presupuesto y con la comparación entre puntos.
 - **Demás indicadores de una trilladora:** un solo módulo (`indicadores.R`) con composición y mes a mes, mensual o acumulado. Lo que cambia
   en cada uno se define en `.indicadores_trilladora()`.
-- **Utilidad de un punto de compra:** `puntos_compra.R`. El punto no factura: sus sacos se valoran con la mezcla de
-  producción de la trilladora en cada mes (`mezcla_puntos`) y el costo estándar de cada producto.
+- **Utilidad de un punto de compra:** `puntos_compra.R`. El punto no factura: su pergamino se lleva a sacos de
+  excelso (`kilos_saco_excelso`, 96.89 kg por saco) y se valora con el costo estándar del excelso de la trilladora.
 - **Utilidad neta:** todo sale de `.resultado_pyg()`, que toma los valores de `utilidad` y resta los costos una vez.
 - Los porcentajes solo aplican sobre una base positiva (`.dividir()`); si no, se muestra "No aplica".
 
@@ -94,7 +94,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
 - `movimientos_costos`: líneas de comprobante de costos fijos y variables del año, para la hoja Costos de la descarga.
   `EnInforme` dice en qué costo del informe suma cada una. La energía del informe se digita: no sale de aquí.
-- `entradas_puntos`, `costos_puntos`, `ingresos_puntos` y `mezcla_puntos`: de los puntos de compra.
+- `entradas_puntos`, `costos_puntos`, `ingresos_puntos` y `kilos_saco_excelso`: de los puntos de compra.
 - `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
 - `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:
   de Arenales. Cada grupo de cuentas del ERP pasa a un rubro del PyG en `rubros_arenales`.

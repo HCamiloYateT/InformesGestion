@@ -1,8 +1,9 @@
 # Utilidad de un punto de compra ----
-.metodologia_punto <- c(
-  "Sacos = kilos recibidos en el punto \u00f7 70, según la parte de la producción de la trilladora con costo estándar.",
-  paste("Ingresos = sacos de cada mes \u00d7 costo estándar por saco. El punto no factura: sus sacos se reparten entre",
-        "productos con la misma mezcla que produjo la trilladora ese mes."),
+.metodologia_punto <- if (.hay_datos) c(
+  sprintf(paste("Sacos = kilos de pergamino recibidos en el punto \u00f7 %s, los que se necesitan para obtener un saco de",
+                "excelso de 70 kg."), kilos_saco_excelso),
+  "Ingresos = sacos \u00d7 costo estándar por saco del excelso, el de la trilladora para el año.",
+  "El punto no factura: su ingreso es el valor estándar del excelso que se obtiene de su pergamino, no una venta.",
   "Costos = movimientos contables del centro de costo del punto.",
   "Utilidad = ingresos \u2212 costos. Utilidad por saco = utilidad \u00f7 sacos.")
 
@@ -28,38 +29,23 @@
   costos <- sum(.del_punto(costos_puntos, sucursal, punto, periodo)$Valor)
   utilidad <- ingresos - costos
   ingreso_saco <- .dividir(ingresos, sacos)
-  c(Kilos = kilos, Equivalentes = kilos / 70, Sacos = sacos, IngresoSaco = ingreso_saco, Ingresos = ingresos,
+  c(Kilos = kilos, Sacos = sacos, IngresoSaco = ingreso_saco, Ingresos = ingresos,
     Costos = costos, CostoSaco = .dividir(costos, sacos), Utilidad = utilidad, UtilidadSaco = .dividir(utilidad, sacos),
     Equilibrio = .dividir(costos, ingreso_saco))
 }
 
 ## El cálculo paso a paso
 .pasos_punto <- data.frame(
-  Clave = c("Kilos", "Equivalentes", "Sacos", "IngresoSaco", "Ingresos", "Costos", "Utilidad", "CostoSaco",
-            "UtilidadSaco", "Equilibrio"),
-  Concepto = c("1. KILOS RECIBIDOS", "2. SACOS EQUIVALENTES", "3. SACOS VALORADOS", "4. INGRESO POR SACO ($COP)",
-               "5. INGRESOS (MILES DE $COP)", "6. COSTOS (MILES DE $COP)", "7. UTILIDAD (MILES DE $COP)",
+  Clave = c("Kilos", "Sacos", "IngresoSaco", "Ingresos", "Costos", "Utilidad", "CostoSaco", "UtilidadSaco",
+            "Equilibrio"),
+  Concepto = c("1. KILOS DE PERGAMINO", "2. SACOS DE EXCELSO", "3. COSTO ESTÁNDAR DEL EXCELSO ($COP POR SACO)",
+               "4. INGRESOS (MILES DE $COP)", "5. COSTOS (MILES DE $COP)", "6. UTILIDAD (MILES DE $COP)",
                "COSTO POR SACO ($COP)", "UTILIDAD POR SACO ($COP)", "SACOS PARA CUBRIR LOS COSTOS"),
-  Calculo = c("Entradas de café del punto", "Paso 1 \u00f7 70",
-              "Paso 2 \u00d7 parte de la producción con costo estándar",
-              "Costo estándar promedio de la mezcla", "Paso 3 \u00d7 paso 4", "Movimientos contables del punto",
-              "Paso 5 \u2212 paso 6", "Paso 6 \u00f7 paso 3", "Paso 7 \u00f7 paso 3", "Paso 6 \u00f7 paso 4"),
-  Formato = c("coma", "coma", "coma", "dinero", "miles", "miles", "miles", "dinero", "dinero", "coma"))
-
-## Sacos e ingresos de cada producto: la mezcla de cada mes aplicada a los sacos del punto
-.productos_punto <- function(sucursal, punto, periodo) {
-  entradas <- .del_punto(ingresos_puntos, sucursal, punto, periodo)[c("Fecha", "Kilos")]
-  x <- merge(entradas, as.data.frame(mezcla_puntos[mezcla_puntos$Sucursal == sucursal, ]), by = "Fecha")
-  x$Sacos <- x$Kilos / 70 * x$Parte
-  x$Ingresos <- x$Sacos * x$CostoEstandar
-  x <- x[x$Sacos != 0, ]
-  if (!nrow(x)) return(NULL)
-  x <- stats::aggregate(x[c("Sacos", "Ingresos")], x["Item"], sum, na.rm = TRUE)
-  x <- x[order(-x$Ingresos), ]
-  x <- rbind(x, data.frame(Item = "TOTAL", Sacos = sum(x$Sacos), Ingresos = sum(x$Ingresos)))
-  data.frame(Producto = x$Item, Participacion = .dividir(x$Sacos, utils::tail(x$Sacos, 1)), Sacos = x$Sacos,
-             CostoEstandar = .dividir(x$Ingresos, x$Sacos), Ingresos = x$Ingresos)
-}
+  Calculo = c("Pergamino recibido en el punto",
+              if (.hay_datos) paste("Paso 1 \u00f7", kilos_saco_excelso, "kg de pergamino por saco") else "",
+              "El de la trilladora para el año", "Paso 2 \u00d7 paso 3", "Movimientos contables del punto",
+              "Paso 4 \u2212 paso 5", "Paso 5 \u00f7 paso 2", "Paso 6 \u00f7 paso 2", "Paso 5 \u00f7 paso 3"),
+  Formato = c("coma", "coma", "dinero", "miles", "miles", "miles", "dinero", "dinero", "coma"))
 
 .costos_punto <- function(sucursal, punto, periodo) {
   leer <- function(p, nombre) {
@@ -93,7 +79,7 @@
 .campos_punto <- data.frame(campo = c("Sacos", "Ingresos", "Costos", "Utilidad", "UtilidadSaco"),
   indicador = c("Sacos", "Ingresos", "Costos", "Utilidad", "Utilidad por saco"),
   formato = c("coma", "miles", "miles", "miles", "dinero"), sentido = c(0, 1, -1, 1, 1),
-  pestana = c("calculo", "ingresos", "costos", "calculo", "calculo"))
+  pestana = c("calculo", "calculo", "costos", "calculo", "calculo"))
 .tabla_puntos <- function(sucursal, puntos, periodos, campos = .campos_punto) {
   columnas <- c("mes", "acum", "mes_ant", "acum_ant")
   do.call(rbind, lapply(puntos, function(punto) {
@@ -120,7 +106,8 @@
 }
 
 # UI ----
-.cajas_punto <- list(ingreso = c("Ingreso por saco ($COP)", "coins"), costo = c("Costo por saco ($COP)", "receipt"),
+.cajas_punto <- list(ingreso = c("Costo estándar por saco ($COP)", "coins"),
+                     costo = c("Costo por saco ($COP)", "receipt"),
                      utilidad = c("Utilidad por saco ($COP)", "chart-line"),
                      equilibrio = c("Sacos para cubrir los costos", "scale-balanced"))
 
@@ -131,8 +118,6 @@
   .detalle_ui(ns, .cajas_punto, NULL, metodologia = .metodologia_punto,
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash", selected = pestana,
       shiny::tabPanel("Cómo se calcula", value = "calculo", tabla("calculo")),
-      shiny::tabPanel("Ingresos por producto", value = "ingresos", tabla("productos", footer = paste(
-        "Los sacos se reparten con la mezcla de producción de la trilladora en cada mes, no con la del punto."))),
       shiny::tabPanel("Costos por rubro", value = "costos", tabla("costos")),
       shiny::tabPanel("Mes a mes", value = "meses",
                       shiny::div(class = "mt-3", racafeForms::racafeInputSwitch("acumulado", "Ver acumulado", ns = ns)),
@@ -148,7 +133,6 @@
     anterior <- shiny::reactive(.definir_periodo(periodo()$hasta_ant, periodo()$acumulado))
     valores <- shiny::reactive(.resultado_punto(sucursal, punto(), periodo()))
     previos <- shiny::reactive(.resultado_punto(sucursal, punto(), anterior()))
-    productos <- shiny::reactive(.productos_punto(sucursal, punto(), periodo()))
     costos <- shiny::reactive(.costos_punto(sucursal, punto(), periodo()))
     meses <- shiny::reactive(.meses_punto(sucursal, punto(), periodo(), isTRUE(input$acumulado)))
     anhos <- shiny::reactive(c(Valor = format(periodo()$mes, "%Y"), Anterior = periodo()$anho_ant,
@@ -179,14 +163,6 @@
       data.frame(Concepto = x$Concepto, Calculo = x$Calculo, Valor = dar(a), Anterior = dar(b),
                  Variacion = .texto_cambio(.cambio(a, b, "coma"), "coma"))
     }), shiny::reactive(c(Concepto = "Paso", Calculo = "Cómo se calcula", anhos())))
-
-    .tabla_textos("productos", shiny::reactive({
-      x <- shiny::req(productos())
-      formatos <- c(Participacion = "porcentaje", Sacos = "coma", CostoEstandar = "dinero", Ingresos = "miles")
-      x[names(formatos)] <- Map(.formatear, x[names(formatos)], formatos)
-      x
-    }), shiny::reactive(c(Producto = "Producto", Participacion = "Participación", Sacos = "Sacos",
-                          CostoEstandar = "Costo estándar por saco ($COP)", Ingresos = "Ingresos (miles de $COP)")))
 
     .tabla_textos("costos", bueno = -1, shiny::reactive({
       x <- costos()
@@ -234,8 +210,6 @@
                             Anterior = unname(previos()[.pasos_punto$Clave]))
         hojas <- list(
           Calculo = stats::setNames(pasos, c("Paso", "Cómo se calcula", anhos()[c("Valor", "Anterior")])),
-          Productos = if (!is.null(productos())) stats::setNames(productos(), c("Producto",
-            "Participación (%)", "Sacos", "Costo estándar por saco ($COP)", "Ingresos ($COP)")),
           Costos = if (!is.null(costos())) stats::setNames(costos(), c("Rubro", "Subgrupo",
             paste(anhos()[c("Valor", "Anterior")], "($COP)"))),
           Meses = stats::setNames(.meses_punto(sucursal, punto(), periodo()), c("Mes",

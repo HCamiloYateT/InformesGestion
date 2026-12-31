@@ -185,14 +185,14 @@
 # Último cierre disponible ----
 ## No depende del mes de análisis
 .cierres <- list(
-  "Existencias de pergamino (sacos de 70 kg)" = function() list(datos = existencias, filas = c(
-    "PERGAMINO ESPECIAL" = "PergaminoEspecial", "PERGAMINO SECO" = "PergaminoSeco", "TOTAL" = "Total")),
-  "Café sin negociar" = function() list(datos = existencias, filas = c(
-    "KILOS CON ANTICIPO" = "CsnConAnticipo", "KILOS SIN ANTICIPO" = "CsnSinAnticipo", "TOTAL DE KILOS" = "CsnTotal",
-    "SALDO DE ANTICIPOS (MILES DE $COP)" = "CsnSaldoAnticipos")),
-  "Ofertas pendientes" = function() list(datos = ofertas, filas = c(
-    "KILOS EN OFERTAS" = "Kilos", "KILOS EN OFERTAS DE MÁS DE 30 DÍAS" = "KilosMas30Dias",
-    "SALDO DE ANTICIPOS (MILES DE $COP)" = "SaldoAnticipos")))
+  list(titulo = "Existencias de pergamino (sacos de 70 kg)", icono = "boxes-stacked", datos = function() existencias,
+    filas = c("Pergamino especial" = "PergaminoEspecial", "Pergamino seco" = "PergaminoSeco", "Total" = "Total")),
+  list(titulo = "Café sin negociar", icono = "hourglass-half", datos = function() existencias,
+    filas = c("Kilos con anticipo" = "CsnConAnticipo", "Kilos sin anticipo" = "CsnSinAnticipo",
+              "Total de kilos" = "CsnTotal", "Saldo de anticipos (miles de $COP)" = "CsnSaldoAnticipos")),
+  list(titulo = "Ofertas pendientes", icono = "file-signature", datos = function() ofertas,
+    filas = c("Kilos en ofertas" = "Kilos", "Kilos en ofertas de más de 30 días" = "KilosMas30Dias",
+              "Saldo de anticipos (miles de $COP)" = "SaldoAnticipos")))
 
 .fecha_cierre <- function(datos) {
   fecha <- max(datos$Fecha)
@@ -201,11 +201,14 @@
 
 ## Sin registro en el cierre no se sabe si es cero: queda en NA
 .tabla_cierre <- function(cierre, sucursal) {
-  x <- as.data.frame(cierre$datos)
+  x <- as.data.frame(cierre$datos())
   if ("PergaminoSeco" %in% names(x)) x$Total <- x$PergaminoSeco + x$PergaminoEspecial
   valor <- unlist(x[match(sucursal, x$Sucursal), cierre$filas])
-  formato <- ifelse(grepl("Saldo", cierre$filas), "miles", "coma")
-  data.frame(Concepto = names(cierre$filas), Valor = unname(mapply(.formatear, valor, formato)))
+  filas <- data.frame(indicador = names(cierre$filas), mes = as.numeric(valor),
+                      destacar = grepl("^Total", names(cierre$filas)),
+                      formato = ifelse(grepl("Saldo", cierre$filas), "miles", "coma"))
+  racafeModulos::racafeTablaIndicadores(filas, titulo = cierre$titulo, icono = cierre$icono,
+    columnas = c(mes = paste("Información a:", .fecha_cierre(cierre$datos()))))
 }
 
 # UI ----
@@ -287,19 +290,13 @@
     if (length(.puntos_trilladora(sucursal))) seccion("puntos",
       ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
       tabla("puntos"), shiny::uiOutput(ns("tabla_sin_entradas"), class = "mt-3"),
-      .nota("Sacos de 70 kg. Ingresos, costos y utilidad en miles de $COP; utilidad por saco en $COP.",
+      .nota("Sacos de excelso de 70 kg. Ingresos, costos y utilidad en miles de $COP; utilidad por saco en $COP.",
             "Debajo de cada valor del año, su variación frente al mismo periodo del año anterior.",
             "Un guion indica que no hay información.",
             "Seleccione un valor para ver cómo se calcula y su detalle.")),
     seccion("otros", subtitulo("Talento humano"), filas("otros"),
       subtitulo("Último cierre disponible", .ayuda("Origen de los datos", .fuentes$cierre)),
-      shiny::fluidRow(lapply(names(.cierres), function(nombre) {
-        cierre <- .cierres[[nombre]]()
-        datos <- stats::setNames(.tabla_cierre(cierre, sucursal), c(" ", "Valor"))
-        columna(4, shiny::h6(class = "font-weight-bold mb-0", shiny::span(nombre)),
-          shiny::div(class = "text-muted small mb-2", paste("Información a:", .fecha_cierre(cierre$datos))),
-          .tabla_base(datos, width = "100%", font_size = 11, row_padding = 2))
-      }))))
+      shiny::fluidRow(lapply(.cierres, function(cierre) columna(4, .tabla_cierre(cierre, sucursal))))))
 }
 
 # Server ----
