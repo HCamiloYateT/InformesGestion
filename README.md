@@ -39,6 +39,7 @@ tablas. Las secciones que no están ahí no llevan ayuda.
 
 El dinero va en miles de $COP; solo el costo de movilización por saco va en pesos. Las metas de superiores, KW y
 movilización salen de los datos; la de rechazos es `.meta_rechazos` (`consolidado.R`). Reclamos no tiene meta.
+Una meta igual para todas las trilladoras va en la nota de la tabla; si cambia entre ellas, en una fila.
 
 ## Descarga en Excel
 
@@ -73,6 +74,8 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `superiores` y `despachos_superiores`: combinaciones para marcar y sacos despachados por lote.
 - `oportunidad_logistica`, `metas_despachos` y `meta_superiores`: digitadas en otras apps, solo se leen.
 - `ingresos`, `costos_fijos` (con presupuesto) y `costos_variables`: de las trilladoras, en pesos.
+- `movimientos_costos`: líneas de comprobante de costos fijos y variables del año, para la hoja Costos de la descarga.
+  `EnInforme` dice en qué costo del informe suma cada una. La energía del informe se digita: no sale de aquí.
 - `entradas_puntos`, `costos_puntos` e `ingresos_puntos`: de los puntos de compra.
 - `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
 - `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:

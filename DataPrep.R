@@ -567,14 +567,72 @@ cuentas_sin_clasificar <- contabilidad %>%
   group_by(SucCod, CtaCod, CtaNom, Grupo, Subgrupo, Motivo, Fecha) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
 
-## Contabilidad de las trilladoras: sin el tercero 99 ni las cuentas que el informe excluye
+## Contabilidad de las trilladoras: sin el tercero 99 ni las cuentas que el informe excluye.
+## EnInforme es el costo del informe en el que suma cada registro; lo demás queda como NO SE INCLUYE
 cont_trilladoras <- contabilidad %>%
   filter(Sucursal != "ARENALES", CtaIndPyG == "S", !PerCod %in% 99,
-         !CtaCod %in% c(73013515050, 73013520050, 73013526050, 73013530050, 73013535050, 73013550050, 73013555050))
+         !CtaCod %in% c(73013515050, 73013520050, 73013526050, 73013530050, 73013535050, 73013550050, 73013555050)) %>%
+  mutate(EnPunto = CtbCecCos %in% puntos_compra$CtbCecCos,
+         SinRubro = Grupo %in% c("VIGILANCIA", "PREDIAL Y ALUMBRADO"),
+         EnInforme = case_when(EnPunto & !is.na(Tipo) & !SinRubro & !grepl("TRASLADO", CtaNom) &
+                                 !CtaNom %in% c("SERVICIO DE ESCOLTA", "FLETES PERGAMINO",
+                                                "FLETES CAFE PERGAMINO") ~ "PUNTOS DE COMPRA",
+                               EnPunto ~ "NO SE INCLUYE",
+                               Tipo == "FIJO" & !SinRubro & !grepl("TRILLA", CtaNom) &
+                                 !Subgrupo %in% c("PUNTO DE COMPRA", "PUNTOS DE COMPRA",
+                                                  "IMPUESTOS ASUMIDOS") ~ "COSTOS FIJOS",
+                               Tipo == "VARIABLE" & Grupo == "MOVILIZACIÓN" &
+                                 !grepl("TRASLADO CASA", CtaNom) ~ "COSTOS VARIABLES",
+                               TRUE ~ "NO SE INCLUYE")) %>%
+  select(-EnPunto, -SinRubro)
 
 message(sprintf("Contabilidad: %d registros. Arenales: %d cuentas sin clasificar", nrow(contabilidad),
                 n_distinct(cuentas_sin_clasificar$SucCod, cuentas_sin_clasificar$CtaCod)))
 rm(cuentas)
+
+## Movimientos de costos fijos y variables del año de análisis, uno por línea de comprobante, para la descarga.
+## Se unen a los registros anteriores para que tengan las mismas exclusiones y la misma clasificación
+registros_costos <- cont_trilladoras %>%
+  filter(Tipo %in% c("FIJO", "VARIABLE"), Fecha >= PrimerDia(fecha_ej, uni = "year"))
+
+if (!nrow(registros_costos)) stop("CTBCPBM1 sin costos en el año de análisis", call. = FALSE)
+
+movimientos_costos <- ConsultaSistema("syscafe",
+                                      sprintf("SELECT SucCod, CtbCecCos, CtbCtaBat AS CtaCod, CtbCpbPro, PerCod,
+                                                      CtbCpbNro, CtbCpbLin, CtbCpbAno AS Anho, CtbCpbMes AS Mes,
+                                                      CtbValBat AS Valor
+                                               FROM CTBCPBM1
+                                               WHERE CiaCod = 10 AND
+                                                     CtbCtaBat IN (%s) AND
+                                                     SucCod IN (%s) AND
+                                                     CtbCpbMes BETWEEN 1 AND 12 AND
+                                                     CtbCpbAno * 100 + CtbCpbMes BETWEEN %s AND %s",
+                                              paste(sprintf("'%.0f'", unique(registros_costos$CtaCod)),
+                                                    collapse = ", "),
+                                              paste(sucs$SucCod, collapse = ", "),
+                                              format(PrimerDia(fecha_ej, uni = "year"), "%Y%m"),
+                                              format(fecha_ej, "%Y%m")
+                                              )
+                                      ) %>%
+  mutate(CtaCod = as.numeric(CtaCod), Fecha = make_date(Anho, Mes)) %>%
+  inner_join(registros_costos %>%
+               distinct(SucCod, CtbCecCos, CtaCod, CtbCpbPro, PerCod, Fecha, Sucursal, Tipo, Grupo, Subgrupo, CtaNom,
+                        EnInforme),
+             by = c("SucCod", "CtbCecCos", "CtaCod", "CtbCpbPro", "PerCod", "Fecha"),
+             relationship = "many-to-one") %>%
+  left_join(puntos_compra %>% select(CtbCecCos, PuntoCompra), by = "CtbCecCos", relationship = "many-to-one") %>%
+  transmute(Sucursal, Fecha, Tipo, Grupo, Subgrupo, Cuenta = sprintf("%.0f", CtaCod), NombreCuenta = CtaNom,
+            CentroCostos = CtbCecCos, PuntoCompra, Producto = CtbCpbPro, Comprobante = CtbCpbNro,
+            Linea = CtbCpbLin, Valor, EnInforme) %>%
+  arrange(Sucursal, Fecha, Tipo, Grupo, Subgrupo, Cuenta, Comprobante, Linea)
+
+dif_costos <- sum(movimientos_costos$Valor, na.rm = TRUE) - sum(registros_costos$Valor, na.rm = TRUE)
+if (abs(dif_costos) > 1) warning(sprintf("Los movimientos de costos difieren en %.0f pesos de la contabilidad",
+                                         dif_costos), call. = FALSE)
+
+message(sprintf("Movimientos de costos: %d, por %.1f millones", nrow(movimientos_costos),
+                sum(movimientos_costos$Valor, na.rm = TRUE) / 1e6))
+rm(registros_costos, dif_costos)
 
 # Ingresos y costos de trilladoras ----
 ## Costo estándar por saco, producto y año
@@ -613,7 +671,7 @@ if (!nrow(ppto_fijos)) stop("ANPYGPTCOS sin presupuesto de costos fijos en el pe
 
 ## Costos fijos por grupo y subgrupo, sin puntos de compra
 costos_fijos <- cont_trilladoras %>%
-  filter(Tipo == "FIJO", !CtbCecCos %in% puntos_compra$CtbCecCos, !grepl("TRILLA", CtaNom)) %>%
+  filter(EnInforme == "COSTOS FIJOS") %>%
   group_by(Sucursal, Fecha, Grupo, Subgrupo) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop") %>%
   full_join(ppto_fijos, by = c("Sucursal", "Fecha", "Grupo", "Subgrupo"), relationship = "one-to-one") %>%
@@ -631,8 +689,7 @@ energia <- bind_rows("ENERGÍA KW" = .leer_analitica("ANKWENERGIA"),
 
 ## Costos variables, sin las movilizaciones de los puntos de compra
 costos_variables <- cont_trilladoras %>%
-  filter(Tipo == "VARIABLE", Grupo == "MOVILIZACIÓN", !CtbCecCos %in% puntos_compra$CtbCecCos,
-         !grepl("TRASLADO CASA", CtaNom)) %>%
+  filter(EnInforme == "COSTOS VARIABLES") %>%
   mutate(Item = "MOVILIZACIONES") %>%
   bind_rows(energia) %>%
   filter(Sucursal != "ARENALES") %>%
@@ -649,8 +706,7 @@ rm(trillas_terceros, sin_costo, ppto_fijos, energia)
 ## Costos de cada punto por grupo y subgrupo
 costos_puntos <- cont_trilladoras %>%
   inner_join(puntos_compra, by = "CtbCecCos", relationship = "many-to-one") %>%
-  filter(!is.na(Tipo), !grepl("TRASLADO", CtaNom), !Grupo %in% c("VIGILANCIA", "PREDIAL Y ALUMBRADO"),
-         !CtaNom %in% c("SERVICIO DE ESCOLTA", "FLETES PERGAMINO", "FLETES CAFE PERGAMINO")) %>%
+  filter(EnInforme == "PUNTOS DE COMPRA") %>%
   group_by(Sucursal, Fecha, PuntoCompra, Grupo, Subgrupo) %>%
   summarise(Valor = sum(Valor, na.rm = TRUE), .groups = "drop")
 
@@ -971,8 +1027,8 @@ dir.create(dirname(ruta_datos), showWarnings = FALSE)
 ruta_temporal <- tempfile("datos_", tmpdir = dirname(ruta_datos))
 save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, paretos, score_proveedores, score_mensual,
      produccion, despachos, rechazos, reclamos, superiores, despachos_superiores, oportunidad_logistica,
-     metas_despachos, meta_superiores, ingresos, costos_fijos, costos_variables, entradas_puntos, costos_puntos,
-     ingresos_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales,
+     metas_despachos, meta_superiores, ingresos, costos_fijos, costos_variables, movimientos_costos, entradas_puntos,
+     costos_puntos, ingresos_puntos, cortes, otros_ingresos, otros_costos, utilidad, entradas_arenales, despachos_arenales,
      facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
      cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
 Sys.chmod(ruta_temporal, "0664")
