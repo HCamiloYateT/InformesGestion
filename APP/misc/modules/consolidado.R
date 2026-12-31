@@ -24,42 +24,42 @@
                             talento = "Indicadores de talento humano")
 
 # Origen de los datos de cada sección y tabla ----
-## Orienta a la operación: qué significa cada dato, de dónde sale y quién lo digita. Sin nombres de tablas
-.digitado <- "Lo digita el área dueña del proceso."
-.tasa <- "Sobre despachos: verde hasta el 0.5%, ámbar hasta el 2% y rojo desde ahí."
+## Orienta a la operación: qué significa cada dato y de dónde sale. Sin nombres de tablas
 .reparto <- "Los kilos son los del resumen diario, repartidos según los tiquetes de entrada."
 .pareto_nota <- "Pareto: los que suman cerca del 80% de los kilos."
 .fuentes <- list(
-  compras = c("Compras: kilos comprados según el resumen diario del ERP.", paste("Presupuesto:", tolower(.digitado))),
-  entradas = "Kilos recibidos en la trilladora, con sus ajustes, según el resumen diario del ERP.",
+  compras = c("Compras: kilos comprados según el resumen diario del sistema.",
+              "Presupuesto: valor estimado de compras."),
+  entradas = "Kilos recibidos en la trilladora, con sus ajustes, según el resumen diario del sistema.",
   proveedores = c(.reparto, .pareto_nota,
-                  "Score: calificación de cada proveedor; si no tiene, se usa un estimado de la sucursal."),
+                  paste("Score: calificación de la probabilidad de incumplimiento de ofertas;",
+                        "si el proveedor no tiene, se usa un estimado de la sucursal.")),
   procedencia = c(.reparto, "Municipio: el que se registra en el tiquete de entrada.", .pareto_nota),
-  produccion = c("Sacos producidos en cada lote, según los movimientos del ERP.",
+  produccion = c("Sacos producidos en cada lote, según los movimientos del sistema.",
                  "El producto nacional se lleva a sacos de 70 kg.",
-                 "Traslados entre trilladoras y trillas para terceros: los digita el área dueña del proceso."),
-  despachos = c("Sacos despachados de cada lote, según los movimientos del ERP.",
+                 "Traslados entre trilladoras y trillas para terceros: digitados manualmente."),
+  despachos = c("Sacos despachados de cada lote, según los movimientos del sistema.",
                 "El producto nacional se lleva a sacos de 70 kg.",
-                "Trillas para terceros: las digita el área dueña del proceso."),
+                "Trillas para terceros: digitadas manualmente."),
   superiores = c("Sacos despachados cuya preparación y defecto están marcados como superiores.",
-                 "El porcentaje es sobre los despachos sin consumos ni pasillas.",
-                 paste("Meta:", tolower(.digitado))),
-  rechazos = c("Sacos rechazados. Los digita el área de Calidad.", .tasa),
-  reclamos = c("Sacos con reclamo. Los digita el área dueña del proceso.", .tasa),
+                 "El porcentaje es sobre los despachos sin consumos ni pasillas."),
+  rechazos = c("Sacos rechazados, digitados manualmente por el área de Calidad.",
+               "Porcentaje: verde hasta la meta, ámbar hasta el 2% y rojo desde ahí."),
+  reclamos = "Sacos con reclamo, digitados manualmente.",
   ingresos = c("Sacos despachados por el costo estándar de su producto.",
-               "Costo estándar por saco: lo digita el área dueña del proceso."),
+               "Costo estándar por saco: valor por saco consensuado para el año vigente."),
   costos_fijos = c("Movimientos contables de las cuentas de costo fijo, por rubro.",
                    "No incluye los puntos de compra."),
-  costos_variables = c("Energía, movilizadores y metas: los digita el área dueña del proceso.",
+  costos_variables = c("Energía y movilizadores: digitados manualmente.",
                        "Costo de movilización: contabilidad, sin los puntos de compra.",
                        "Los valores por saco se calculan sobre la producción."),
-  otros_ingresos = .digitado,
-  otros_costos = c("Rechazos: sacos que digita Calidad, por su costo estándar.",
+  otros_ingresos = "Digitados manualmente.",
+  otros_costos = c("Rechazos: sacos rechazados por su costo estándar.",
                    "Cisco: merma de los cortes de trilla, por su costo.",
-                   "Otros costos: los digita el área dueña del proceso."),
+                   "Otros costos: digitados manualmente."),
   puntos_compra = "Movimientos contables de los centros de costo de los puntos de compra.",
-  cortes = "Cortes de trilla del ERP: valor obtenido por saco por sus sacos, en el mes en que empezó el corte.",
-  talento = c("Personal, horas extras y accidentes: los digita el área dueña del proceso.",
+  cortes = "Cortes de trilla registrados en el periodo.",
+  talento = c("Personal, horas extras y accidentes: digitados manualmente.",
               "La planta es el promedio de los meses y su total, el promedio de las trilladoras."))
 
 ## Título con la ayuda de su origen, si la tiene. Se abre con un clic y no cambia al pasar el cursor
@@ -110,17 +110,26 @@
   c(filas, list(.fila("TOTAL", .valores(datos), formato)))
 }
 
-## Sobre despachos: hasta 0,5 % está bien y hasta 2 % es aceptable
-.fila_tasa <- function(concepto, datos, despachado) {
-  valor <- .valores(datos) / .valores(despachado)
-  list(.fila(concepto, valor, "porcentaje", .color_meta(valor, 0.005, menor = TRUE, limite = 0.02)))
+## Meta de la fila anterior: una por columna o la misma para todas. No va en la descarga
+.fila_meta <- function(meta, formato) {
+  columnas <- c(.trilladoras, "TOTAL")
+  if (length(meta) == 1) meta <- stats::setNames(rep(meta, length(columnas)), columnas)
+  .fila("META", meta, formato)
 }
+.meta_rechazos <- 0.005
 
 ## Resultado del PyG en verde o rojo
 .fila_utilidad <- function(datos, concepto) {
   valor <- .valores(datos, concepto)
   list(.fila("TOTAL", valor, "miles", .color_meta(valor, 0)))
 }
+
+## Un concepto de los costos variables y su meta por saco
+.variable <- function(leer, item, ...) {
+  datos <- leer(costos_variables)
+  .valores(datos[datos$Item == item, ], ...)
+}
+.meta_saco <- function(item) .directo(metas_sacos[metas_sacos$Item == item, ], "Meta")[c(.trilladoras, "TOTAL")]
 
 ## Una función por tabla: recibe `leer`, que filtra el periodo, y el periodo
 .tablas_consolidado <- list(
@@ -148,15 +157,22 @@
   superiores = function(leer, periodo) {
     datos <- leer(despachos_superiores)
     valor <- .valores(datos, "Superiores") / .valores(datos, "Total")
-    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje", .color_meta(valor, meta_superiores)))
+    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje", .color_meta(valor, meta_superiores)),
+         .fila_meta(meta_superiores, "porcentaje"))
   },
   rechazos = function(leer, periodo) .filas_detalle(leer(rechazos), "Item", .productos),
   rechazos_ind = function(leer, periodo) {
-    .fila_tasa("% DE RECHAZOS SOBRE DESPACHOS", leer(rechazos), leer(despachos))
+    valor <- .valores(leer(rechazos)) / .valores(leer(despachos))
+    # Hasta el 2% es aceptable
+    list(.fila("% DE RECHAZOS SOBRE DESPACHOS", valor, "porcentaje",
+               .color_meta(valor, .meta_rechazos, menor = TRUE, limite = 0.02)),
+         .fila_meta(.meta_rechazos, "porcentaje"))
   },
   reclamos = function(leer, periodo) .filas_detalle(leer(reclamos), "Item", .productos),
   reclamos_ind = function(leer, periodo) {
-    .fila_tasa("% DE RECLAMOS SOBRE DESPACHOS", leer(reclamos), leer(despachos))
+    # No tiene meta: se resalta sin color
+    list(.fila("% DE RECLAMOS SOBRE DESPACHOS", .valores(leer(reclamos)) / .valores(leer(despachos)), "porcentaje",
+               "#212529"))
   },
   ingresos = function(leer, periodo) .filas_detalle(leer(ingresos), "Item", .productos, "miles"),
   costos_fijos = function(leer, periodo) .filas_detalle(leer(costos_fijos), "Grupo", .rubros_fijos, "miles"),
@@ -164,20 +180,24 @@
     valor <- .valores(leer(costos_fijos)) / .valores(leer(costos_fijos), "Presupuesto")
     list(.fila("% DE CUMPLIMIENTO", valor, "porcentaje", .color_meta(valor, .limite_ejecucion, menor = TRUE)))
   },
-  costos_variables = function(leer, periodo) {
-    datos <- leer(costos_variables)
-    variable <- function(item, ...) .valores(datos[datos$Item == item, ], ...)
-    meta <- function(item) .directo(metas_sacos[metas_sacos$Item == item, ], "Meta")[c(.trilladoras, "TOTAL")]
-    producido <- .valores(leer(produccion))
-    kw_saco <- variable("ENERGÍA KW") / producido
-    movilizacion_saco <- variable("MOVILIZACIONES") / producido
-    list(.fila("ENERGÍA (KW)", variable("ENERGÍA KW")),
-         .fila("COSTO DE ENERGÍA (MILES DE $COP)", variable("ENERGÍA ELÉCTRICA"), "miles0"),
-         .fila("KW POR SACO", kw_saco, "numero", .color_meta(kw_saco, meta("KW POR SACO"), menor = TRUE)),
-         .fila("NÚMERO DE MOVILIZADORES", variable("MOVILIZADORES", promedio = TRUE)),
-         .fila("COSTO DE MOVILIZACIÓN (MILES DE $COP)", variable("MOVILIZACIONES"), "miles0"),
-         .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", movilizacion_saco, "dinero",
-               .color_meta(movilizacion_saco, meta("COSTO DE MOVILIZACIÓN POR SACO"), menor = TRUE)))
+  energia = function(leer, periodo) {
+    kilovatios <- .variable(leer, "ENERGÍA KW")
+    por_saco <- kilovatios / .valores(leer(produccion))
+    meta <- .meta_saco("KW POR SACO")
+    list(.fila("ENERGÍA (KW)", kilovatios),
+         .fila("COSTO DE ENERGÍA (MILES DE $COP)", .variable(leer, "ENERGÍA ELÉCTRICA"), "miles0"),
+         .fila("KW POR SACO", por_saco, "numero", .color_meta(por_saco, meta, menor = TRUE)),
+         .fila_meta(meta, "numero"))
+  },
+  movilizacion = function(leer, periodo) {
+    costo <- .variable(leer, "MOVILIZACIONES")
+    por_saco <- costo / .valores(leer(produccion))
+    meta <- .meta_saco("COSTO DE MOVILIZACIÓN POR SACO")
+    list(.fila("NÚMERO DE MOVILIZADORES", .variable(leer, "MOVILIZADORES", promedio = TRUE)),
+         .fila("COSTO DE MOVILIZACIÓN (MILES DE $COP)", costo, "miles0"),
+         # En miles y sin decimales no se distinguiría una trilladora de otra
+         .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", por_saco, "dinero", .color_meta(por_saco, meta, menor = TRUE)),
+         .fila_meta(meta, "dinero"))
   },
   ut_operacional = function(leer, periodo) .fila_utilidad(leer(utilidad), "UtOperacional"),
   otros_ingresos = function(leer, periodo) list(.fila("TOTAL", .valores(leer(otros_ingresos)), "miles")),
@@ -198,7 +218,8 @@
       valor <- .valores(del_item, promedio = es_planta)
       # El total de la planta es el promedio entre trilladoras
       if (es_planta) valor[["TOTAL"]] <- mean(del_item$Valor)
-      .fila(x, valor, if (x == "COSTO $ HORAS EXTRAS") "dinero" else "coma")
+      if (x == "COSTO $ HORAS EXTRAS") return(.fila("COSTO DE HORAS EXTRAS (MILES DE $COP)", valor, "miles0"))
+      .fila(x, valor)
     })
   }
 )
@@ -278,7 +299,7 @@
     seccion("ingresos", tabla("ingresos")),
     seccion("costos_fijos", shiny::uiOutput(ns("costos_fijos-tabla")),
       tabla("costos_fijos_ind", "Ejecución del presupuesto")),
-    seccion("costos_variables", tabla("costos_variables")),
+    seccion("costos_variables", tabla("energia", "Energía"), tabla("movilizacion", "Movilización")),
     seccion("ut_operacional", tabla("ut_operacional")),
     seccion("otros_ingresos", tabla("otros_ingresos")),
     seccion("otros_costos", tabla("otros_costos")),
