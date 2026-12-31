@@ -158,15 +158,12 @@
     ayuda = c("Sobre despachos: sacos con reclamo \u00f7 sacos despachados en el mismo periodo.",
               "No tiene meta: no se califica."),
     filas = list(c("reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", "Sobre despachos", "reclamos", bueno = 0))),
-  energia = list(titulo = "Indicadores de energía", icono = "bolt", metas = c(Meta = "KW POR SACO"),
-    ayuda = c("Energía consumida, digitada manualmente, \u00f7 sacos producidos en el mismo periodo.",
-              "Verde hasta la meta y rojo si la supera."),
+  energia = list(metas = c(Meta = "KW POR SACO"),
+    ayuda = "kWh por saco: energía consumida \u00f7 sacos producidos en el mismo periodo.",
     filas = list(c("energia", "KW POR SACO", "kWh por saco", "costos_variables", bueno = -1))),
-  movilizacion = list(titulo = "Indicadores de movilización", icono = "people-carry-box",
-    metas = c(Meta = "COSTO DE MOVILIZACIÓN POR SACO"),
-    ayuda = c("En $COP por saco, no en miles.",
-              "Costo contable de movilización, sin los puntos de compra, \u00f7 sacos producidos en el mismo periodo.",
-              "Verde hasta la meta y rojo si la supera."),
+  movilizacion = list(metas = c(Meta = "COSTO DE MOVILIZACIÓN POR SACO"),
+    ayuda = c("Movilización por saco: costo \u00f7 sacos producidos en el mismo periodo, en $COP y no en miles.",
+              "Los dos van en verde hasta la meta y en rojo si la superan."),
     filas = list(c("movilizacion", "COSTO DE MOVILIZACIÓN POR SACO ($COP)", "Movilización por saco", "costos_variables",
                    bueno = -1))))
 
@@ -231,8 +228,9 @@
   indicadores <- .indicadores_trilladora(sucursal)
   caja <- function(clave) {
     x <- indicadores[[clave]]
-    debajo <- .tablas_trilladora[[clave]]
-    ayuda <- c(x$metodologia, if (is.null(debajo$titulo)) debajo$ayuda)
+    # Las tablas sin título que abren el detalle de esta caja son las que van debajo
+    debajo <- Filter(function(y) is.null(y$titulo) && y$filas[[1]][4] %in% clave, .tablas_trilladora)
+    ayuda <- c(x$metodologia, unlist(lapply(debajo, `[[`, "ayuda"), use.names = FALSE))
     racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, ayuda),
       mostrar_boton = x$con_detalle, label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
       tooltip = paste("Ver detalle de", x$titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_acumulado"))),
@@ -299,7 +297,7 @@
         cierre <- .cierres[[nombre]]()
         datos <- stats::setNames(.tabla_cierre(cierre, sucursal), c(" ", "Valor"))
         columna(4, shiny::h6(class = "font-weight-bold mb-0", shiny::span(nombre)),
-          shiny::div(class = "text-muted small mb-2", paste("Fecha de consulta:", .fecha_cierre(cierre$datos))),
+          shiny::div(class = "text-muted small mb-2", paste("Información a:", .fecha_cierre(cierre$datos))),
           .tabla_base(datos, width = "100%", font_size = 11, row_padding = 2))
       }))))
 }
