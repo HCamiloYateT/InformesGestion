@@ -78,6 +78,17 @@
 ## Agrega o quita un elemento de los expandidos
 .alternar <- function(abiertos, id) if (id %in% abiertos) setdiff(abiertos, id) else c(abiertos, id)
 
+## Botón de las tablas con desplegables, que siempre empiezan contraídas.
+## Si hay algo abierto lo contrae todo; si no, abre lo que devuelva `todos`
+.boton_plegar <- function(ns) {
+  shiny::div(class = "text-right my-2",
+             racafeForms::racafeButton("plegar", "Expandir / Contraer todo", variant = "secondary", ns = ns))
+}
+.plegar_server <- function(abiertos, todos) {
+  input <- shiny::getDefaultReactiveDomain()$input
+  shiny::observeEvent(input$plegar, abiertos(if (length(abiertos())) character() else todos()))
+}
+
 # Server ----
 ## `valores` y `notas` traen los textos de las cajas ya con formato, o NULL si no hay registros
 .cajas_server <- function(nombres, valores, notas) {

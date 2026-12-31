@@ -936,6 +936,20 @@ inventario_arenales <- ConsultaSistema("syscafe",
   inner_join(select(utilidad_arenales, Fecha, Costos), by = "Fecha", relationship = "one-to-one") %>%
   transmute(Fecha, SaldoIni, SaldoFin, Rotacion = 365 / 12 * (SaldoIni + SaldoFin) / 2 / Costos)
 
+## Posición de coproductos del último corte, digitada en Analítica
+posicion_coproductos <- CargarDatos("ANPOSCOP") %>%
+  mutate(Fecha = as.Date(Fecha)) %>%
+  filter(Fecha == max(Fecha), SucursalGrupo == "TOTAL") %>%
+  mutate(Tipo = case_when(Tipo == "PRODUCTO TERMINADO" ~ "INVENTARIO",
+                          Tipo %in% c("TOTAL VENTAS AL CORTE", "MESES SIG.") ~ "VENTAS",
+                          Tipo == "CONTRATOS PENDIENTES" ~ "CONTRATOS")) %>%
+  filter(!is.na(Tipo)) %>%
+  group_by(Fecha, Tipo, Sucursal, Producto) %>%
+  # El valor por kilo se pondera antes de sumar los sacos
+  summarise(ValorKilo = weighted.mean(ValorXKilo, Sacos), Sacos = sum(Sacos), .groups = "drop")
+
+if (!nrow(posicion_coproductos)) stop("ANPOSCOP sin la posición de coproductos", call. = FALSE)
+
 message(sprintf("Arenales: %.0f sacos facturados, TRM en %d meses e inventario en %d meses",
                 sum(facturacion_arenales$Sacos), nrow(trm), nrow(inventario_arenales)))
 message("Utilidad de Arenales en millones:\n", .resumen_anual(utilidad_arenales))
@@ -1047,6 +1061,7 @@ save(fecha_ini, fecha_ej, compras, ppto_compras, entradas, entradas_origen, pare
      entradas_puntos, costos_puntos, ingresos_puntos, kilos_saco_excelso, cortes, otros_ingresos, otros_costos, utilidad,
      entradas_arenales, despachos_arenales,
      facturacion_arenales, rechazos_arenales, pyg_arenales, utilidad_arenales, inventario_arenales, trm,
+     posicion_coproductos,
      cuentas_sin_clasificar, talento_humano, metas_sacos, existencias, ofertas, file = ruta_temporal)
 Sys.chmod(ruta_temporal, "0664")
 if (!file.rename(ruta_temporal, ruta_datos)) stop("No se pudo guardar ", ruta_datos, call. = FALSE)

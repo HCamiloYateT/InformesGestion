@@ -24,9 +24,9 @@ function(input, output, session) {
     })
     creadas <- character()
     shiny::observeEvent(vista(), {
-      if (vista() %in% c(creadas, "arenales")) return()
+      if (vista() %in% creadas) return()
       creadas <<- c(creadas, vista())
-      servidor <- if (vista() == "consolidado") .consolidado_server else .trilladora_server
+      servidor <- switch(vista(), consolidado = .consolidado_server, arenales = .arenales_server, .trilladora_server)
       servidor(vista(), mes)
     })
 

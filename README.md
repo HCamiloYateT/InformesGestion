@@ -13,7 +13,7 @@ La sección Admin solo aparece para los administradores: el grupo Analítica y l
 Sin usuario se usa hcyate. Sin grupos se usa Analítica, con acceso completo.
 El despliegue presupone que Posit Connect exige pertenencia a un grupo y comunica los grupos a Shiny.
 La aplicación solo construye vistas autorizadas y lee `APP/data/data.RData`, que genera `DataPrep.R`; Git lo excluye.
-Muestran datos el Consolidado y las trilladoras; Arenales está pendiente. El mes se elige en el encabezado; en el
+Muestran datos el Consolidado, Arenales y las trilladoras. El mes se elige en el encabezado; en el
 Consolidado se cambia entre acumulado o mensual y entre sucursal o total.
 
 Las trilladoras (`trilladora.R`) conservan la disposición de la versión anterior. Cada caja trae el mes y el acumulado,
@@ -25,12 +25,16 @@ server de cada vista se crea la primera vez que se abre y sus detalles solo leen
 compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
 cierre (`.cierres`), con la fecha de su información, y no cambian con el mes.
 
+Arenales (`arenales.R`) usa las mismas cajas y detalles, con el PyG hasta la utilidad neta, el valor por kilo facturado
+con su presupuesto, la rotación de inventarios y la posición de coproductos del último corte.
+
 ## Detalles
 
 Los valores de proveedores, procedencia, preparaciones superiores, costos fijos, puntos de compra y utilidad neta abren
 el detalle de su columna, en el periodo de la vista; en las trilladoras el periodo se cambia dentro del detalle. En las trilladoras tienen detalle todas las cajas, salvo la utilidad
 operacional y la de antes del corte. Todos usan `.detalle_ui()` (`detalles.R`): cajas con nota, filtros a la izquierda,
-descarga a la derecha y contenido. Los archivos quedan en pesos.
+descarga a la derecha y contenido. Las tablas con desplegables empiezan contraídas y tienen un botón para expandir o
+contraer todo. Los archivos quedan en pesos.
 
 - **Kilos por origen:** siempre son los de `RESDIA`, que no guarda proveedor ni municipio. `DataPrep.R` los reparte por
   sucursal, mes y calidad según los tiquetes activos de `REGTRN`; lo que no tenga tiquete queda como `SIN TIQUETE`.
@@ -98,6 +102,7 @@ operación, los resultados de las trilladoras y de Arenales, talento humano y ex
 - `cortes`, `otros_ingresos`, `otros_costos` y `utilidad`: hasta la utilidad neta de las trilladoras.
 - `pyg_arenales`, `utilidad_arenales`, `facturacion_arenales`, `rechazos_arenales`, `inventario_arenales` y `trm`:
   de Arenales. Cada grupo de cuentas del ERP pasa a un rubro del PyG en `rubros_arenales`.
+- `posicion_coproductos`: inventario, ventas por entregar y contratos pendientes de coproductos, en el último corte.
 - `talento_humano`: personal, horas extras y accidentes, por sucursal y mes.
 - `metas_sacos`: última meta de energía y movilización por saco, de otra app.
 - `existencias` y `ofertas`: pergamino, café sin negociar y ofertas pendientes del último día procesado.

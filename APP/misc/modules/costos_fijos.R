@@ -127,6 +127,8 @@
     racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
       if (length(puntos) > 1) por_punto,
       shiny::tabPanel(if (length(rubros)) "Detalle" else "Detalle por subgrupo", value = "detalle",
+        # Con un rubro elegido no hay nada que abrir
+        if (length(rubros)) shiny::conditionalPanel("!input.rubro", .boton_plegar(ns), ns = ns),
         shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("tabla")))),
       shiny::tabPanel("Composición", value = "composicion",
         plotly::plotlyOutput(ns("composicion"), height = "auto"), shiny::uiOutput(ns("composicion_nota"))),
@@ -164,11 +166,15 @@
       if (nivel() == "Grupo") return(.arbol_costos(periodo(), shiny::req(universo())$sucursal, costos()))
       cbind(Rubro = rubro(), Tipo = ifelse(detalle()$Subgrupo == "TOTAL", "Total", "Subgrupo"), detalle())
     })
-    cerrados <- shiny::reactiveVal(character())
-    shiny::observeEvent(universo(), cerrados(character()))
+    abiertos <- shiny::reactiveVal(character())
+    .plegar_server(abiertos, function() unique(arbol()$Rubro))
     corte <- shiny::reactive(.corte_costos(shiny::req(detalle()), periodo()$acumulado))
     total <- shiny::reactive(corte()[corte()$Subgrupo == "TOTAL", ])
     buscar <- shiny::debounce(shiny::reactive(input$buscar), 300)
+    ## Una búsqueda abre los rubros, para que se vean los subgrupos encontrados
+    shiny::observeEvent(list(universo(), buscar()), {
+      abiertos(if (nzchar(.texto(buscar()))) unique(arbol()$Rubro) else character())
+    })
 
     ## Los filtros eligen las filas de la tabla, las gráficas y la descarga; no cambian el total ni las cajas
     filtradas <- shiny::reactive({
@@ -183,7 +189,10 @@
       ver <- .contiene(buscar(), x$Subgrupo, x$Rubro) & (.texto(input$ejecucion) != "Con ejecución" | valor != 0)
       x[x$Tipo == "Total" | ver | (x$Tipo == "Rubro" & x$Rubro %in% x$Rubro[ver & x$Tipo == "Subgrupo"]), ]
     })
-    en_tabla <- shiny::reactive(visibles()[visibles()$Tipo != "Subgrupo" | !visibles()$Rubro %in% cerrados(), ])
+    en_tabla <- shiny::reactive({
+      x <- visibles()
+      x[x$Tipo != "Subgrupo" | nivel() == "Subgrupo" | x$Rubro %in% abiertos(), ]
+    })
     subgrupos <- shiny::reactive(corte()[filtradas(), ])
 
     ## Costo por punto de compra del rubro, en el periodo
@@ -252,7 +261,7 @@
     tabla <- racafeModulos::TablaVancouver("tabla", data = shiny::reactive({
       x <- en_tabla()
       if (nivel() == "Grupo") x$Subgrupo <- ifelse(x$Tipo == "Subgrupo", paste0("\u2003\u2003", x$Subgrupo), ifelse(
-        x$Tipo == "Rubro", paste(ifelse(x$Rubro %in% cerrados(), "\u25b8", "\u25be"), x$Rubro), x$Subgrupo))
+        x$Tipo == "Rubro", paste(ifelse(x$Rubro %in% abiertos(), "\u25be", "\u25b8"), x$Rubro), x$Subgrupo))
       x
     }), columnas = columnas, col_specs = especificaciones, modo_seleccion = if (por_rubro) "fila" else "ninguno",
       etiquetas_fn = function(x) {
@@ -264,11 +273,11 @@
       footer = shiny::reactive(c(
         sprintf("Se muestran %s de %s subgrupos; el total los incluye todos.",
                 sum(visibles()$Tipo == "Subgrupo"), sum(arbol()$Tipo == "Subgrupo")),
-        if (nivel() == "Grupo") "Seleccione un rubro para ocultar o mostrar sus subgrupos.")))
+        if (nivel() == "Grupo") "Seleccione un rubro para mostrar u ocultar sus subgrupos.")))
     shiny::observeEvent(tabla$seleccion(), {
       fila <- tabla$seleccion()$fila
       tabla$limpiar()
-      if (fila$Tipo == "Rubro") cerrados(.alternar(cerrados(), fila$Rubro))
+      if (fila$Tipo == "Rubro") abiertos(.alternar(abiertos(), fila$Rubro))
     })
 
     ## Mes a mes de lo elegido, contra el presupuesto si tiene

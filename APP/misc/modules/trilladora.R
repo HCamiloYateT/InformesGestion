@@ -234,10 +234,7 @@
     # Las tablas sin título que abren el detalle de esta caja son las que van debajo
     debajo <- Filter(function(y) is.null(y$titulo) && y$filas[[1]][4] %in% clave, .tablas_trilladora)
     ayuda <- c(x$metodologia, unlist(lapply(debajo, `[[`, "ayuda"), use.names = FALSE))
-    racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, ayuda),
-      mostrar_boton = x$con_detalle, label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
-      tooltip = paste("Ver detalle de", x$titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_acumulado"))),
-      footer = shiny::uiOutput(ns(paste0(clave, "_notas"))))
+    .caja_indicador_ui(ns, clave, x, ayuda)
   }
   # Sin puntos de compra queda su espacio, para que las utilidades sigan en la última columna
   columna <- function(ancho, ...) {
@@ -356,52 +353,12 @@
     })
     propios <- setdiff(names(Filter(function(x) x$con_detalle, indicadores)), names(compartidos))
     detalles <- c(detalles, lapply(stats::setNames(nm = propios), function(clave) {
-      x <- indicadores[[clave]]
-      apertura <- shiny::reactiveVal(0)
-      .indicador_server(paste0("detalle_", clave), x, sucursal, periodo_detalle, apertura)
-      nombre <- paste0(tolower(substr(x$titulo, 1, 1)), substring(x$titulo, 2),
-                       if (x$unidad == "Miles de $COP" && !grepl("$COP", x$titulo, fixed = TRUE)) " (miles de $COP)")
-      list(titulo = function() .titulo_detalle(nombre, periodo_detalle(), sucursal),
-           contenido = function(elegido, anterior = FALSE) {
-        previo(anterior)
-        apertura(apertura() + 1)
-        .indicador_ui(session$ns(paste0("detalle_", clave)), x)
-      })
+      .detalle_indicador(clave, indicadores[[clave]], sucursal, periodo_detalle, previo)
     }))
 
     ## Cajas: el mes arriba y el acumulado debajo, cada uno con el del año anterior ----
-    negativo <- function(texto, valor) if (is.finite(valor) && valor < 0) .resaltar(texto, "#C0392B") else texto
-    bloque <- function(x, q, corte) {
-      actual <- q[[corte]]
-      anterior <- q[[paste0(corte, "Ant")]]
-      valor <- x$valor(actual)
-      previo <- x$valor(anterior)
-      cambio <- .cambio(valor, previo, x$formato)
-      flecha <- if (is.finite(cambio) && cambio != 0) if (cambio > 0) "\u25b2 " else "\u25bc "
-      tono <- x$color(actual)
-      texto <- paste0(flecha, .texto_cambio(cambio, x$formato))
-      shiny::tagList(
-        shiny::div(style = "font-size:12px;font-weight:600;color:#495057;", .largo_periodo(actual)),
-        shiny::div(style = sprintf("font-size:%spx;font-weight:700;line-height:1.3;", if (corte == "Mes") 22 else 18),
-          .resaltar(.formatear(valor, x$formato), if (is.null(tono)) "#212529" else tono),
-          if (is.finite(cambio)) shiny::tags$span(style = paste0("font-size:12px;margin-left:6px;color:",
-            .color_cambio(cambio, x$bueno), ";"), texto)),
-        shiny::div(style = "font-size:12px;font-weight:400;color:#495057;", paste0(.largo_periodo(anterior), ": "),
-                   negativo(.formatear(previo, x$formato), previo)))
-    }
-    cajas <- setdiff(names(indicadores), "oportunidad")
-    lapply(cajas, function(clave) {
-      x <- indicadores[[clave]]
-      control <- racafeModulos::cajaValor_server(clave, shiny::reactive(clave), formato = "coma",
-                                                 formatear = function(...) bloque(x, periodos(), "Mes"))
-      output[[paste0(clave, "_acumulado")]] <- racafeShiny::racafeRenderUI(bloque(x, periodos(), "Acum"))
-      output[[paste0(clave, "_notas")]] <- racafeShiny::racafeRenderUI(
-        if (!is.null(x$notas)) lapply(x$notas(periodos()), shiny::div))
-      if (x$con_detalle) shiny::observeEvent(control$click_detalle(), ignoreInit = TRUE, {
-        contenido <- detalles[[clave]]$contenido()
-        shiny::showModal(racafeForms::racafeModalDetail(title = detalles[[clave]]$titulo(), contenido, size = "ventana",
-          easy_close = TRUE, footer = racafeForms::racafeModalFooter()))
-      })
+    lapply(setdiff(names(indicadores), "oportunidad"), function(clave) {
+      .caja_indicador_server(clave, indicadores[[clave]], periodos, detalles[[clave]])
     })
 
     ## Tablas de indicadores: cada valor abre su detalle en el mes o en el acumulado ----
@@ -432,12 +389,8 @@
       sel <- input$tabla_celda
       shiny::req(is.list(sel), !is.na(sel$id), sel$id %in% abren,
                  sel$col %in% c("mes", "acum", "mes_ant", "acum_ant"))
-      detalle <- detalles[[sel$id]]
-      # El contenido fija el año del detalle y el título lo usa: va primero
-      contenido <- detalle$contenido(if (startsWith(sel$col, "mes")) "Mensual" else "Acumulado",
-                                     endsWith(sel$col, "_ant"))
-      shiny::showModal(racafeForms::racafeModalDetail(title = detalle$titulo(), contenido, size = "ventana",
-        easy_close = TRUE, footer = racafeForms::racafeModalFooter()))
+      .abrir_detalle(detalles[[sel$id]], if (startsWith(sel$col, "mes")) "Mensual" else "Acumulado",
+                     endsWith(sel$col, "_ant"))
     })
 
     ## Utilidad de los puntos de compra ----
