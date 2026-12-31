@@ -114,6 +114,7 @@ options(
 if (length(.missing)) stop("Instale las dependencias: ", paste(.missing, collapse = ", "), call. = FALSE)
 if (utils::packageVersion("racafeShiny") < "1.7.0") stop("Actualice racafeShiny a >= 1.7.0.", call. = FALSE)
 if (utils::packageVersion("racafeForms") < "0.10.0") stop("Actualice racafeForms a >= 0.10.0.", call. = FALSE)
+if (utils::packageVersion("racafeModulos") < "0.7.0") stop("Actualice racafeModulos a >= 0.7.0.", call. = FALSE)
 if (utils::packageVersion("racafeGraph") < "1.1.1") stop("Actualice racafeGraph a >= 1.1.1.", call. = FALSE)
 if (utils::packageVersion("leaflet.extras") < "2.1.0") stop("Actualice leaflet.extras a >= 2.1.0.", call. = FALSE)
 

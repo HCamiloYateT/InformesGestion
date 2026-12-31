@@ -118,7 +118,7 @@
   lista <- shiny::tagList(if (length(puntos) > 1) elegir("punto", "Todos los puntos de compra", puntos),
                           if (length(rubros)) elegir("rubro", "Todos los rubros", rubros))
   por_punto <- if (!con_ppto) shiny::tabPanel("Por punto de compra", value = "puntos",
-    shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("puntos_tabla"))),
+    shiny::uiOutput(ns("puntos_tabla"), class = "mt-3"),
     plotly::plotlyOutput(ns("puntos_grafica"), height = "auto"),
     .nota("Compara todos los puntos en el rubro elegido.", "La búsqueda no lo cambia."))
   .detalle_ui(ns, if (con_ppto) .cajas_costos else .cajas_puntos, metodologia = .metodologia_costos(con_ppto),
@@ -304,12 +304,11 @@
     ## Los puntos y su total, siempre completos
     entre_puntos <- shiny::reactive(if (!con_ppto) .detalle_costos_fijos(periodo(), rubro(),
       shiny::req(universo())$sucursal, todos_los_puntos, "PuntoCompra"))
-    if (!con_ppto) .tabla_textos("puntos_tabla", bueno = -1, shiny::reactive({
+    if (!con_ppto) output$puntos_tabla <- racafeShiny::racafeRenderUI({
       x <- shiny::req(entre_puntos())
       names(x)[1] <- "Concepto"
-      .textos_periodos(x, "miles")
-    }), shiny::reactive(c(Concepto = "Punto de compra", .titulos_costos(periodo())[c("Mes", "Acum", "MesAnt",
-      "AcumAnt")], .titulos_variacion)))
+      .tabla_periodos(x, periodo(), -1, "miles", rotulo = "Punto de compra")
+    })
     output$composicion_nota <- racafeShiny::racafeRenderUI({
       notas <- c("Participación sobre el total del rubro.", "No se grafica lo que no tiene ejecución.",
         if (total()$Valor <= 0) "El total no es positivo: la participación no aplica y se muestran los valores.",
