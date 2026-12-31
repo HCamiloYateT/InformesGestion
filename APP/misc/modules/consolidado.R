@@ -152,6 +152,8 @@
 }
 # Los datos anteriores a esta tabla no la traen
 .metas_porcentuales <- list(
+  rechazos = function(periodo) .meta_del_anho(.meta_rechazos[["meta"]], periodo),
+  rechazos_limite = function(periodo) .meta_del_anho(.meta_rechazos[["aceptable"]], periodo),
   superiores = function(periodo) .meta_del_anho(meta_superiores, periodo, get0("metas_superiores")),
   oportunidad = function(periodo) .meta_del_anho(.meta_oportunidad, periodo))
 
@@ -219,7 +221,8 @@
     valor <- .valores(leer(rechazos)) / .valores(leer(despachos))
     limites <- .porcentaje(.meta_rechazos)
     list(.fila("% DE RECHAZOS SOBRE DESPACHOS", valor, "porcentaje",
-      .color_meta(valor, .meta_rechazos[["meta"]], menor = TRUE, limite = .meta_rechazos[["aceptable"]]),
+      .color_meta(valor, .metas_porcentuales$rechazos(periodo), menor = TRUE,
+                  limite = .metas_porcentuales$rechazos_limite(periodo)),
       nota = c(sprintf("Cumple la meta: hasta el %s (verde).", limites[1]),
                sprintf("Aceptable: más del %s y hasta el %s (ámbar).", limites[1], limites[2]),
                sprintf("No cumple: más del %s (rojo).", limites[2]))))

@@ -120,7 +120,7 @@
   por_punto <- if (!con_ppto) shiny::tabPanel("Por punto de compra", value = "puntos",
     shiny::div(class = "mt-3", style = "overflow-x:auto;", .tabla_ui(ns("puntos_tabla"))),
     plotly::plotlyOutput(ns("puntos_grafica"), height = "auto"),
-    .nota("Compara todos los puntos en el rubro elegido. La búsqueda no lo cambia."))
+    .nota("Compara todos los puntos en el rubro elegido.", "La búsqueda no lo cambia."))
   .detalle_ui(ns, if (con_ppto) .cajas_costos else .cajas_puntos, metodologia = .metodologia_costos(con_ppto),
     shiny::tagList(lista, .buscador(ns, if (length(rubros)) "Buscar" else "Buscar subgrupo"),
                    .botones(ns("ejecucion"), c("Todos", "Con ejecución"))),
@@ -311,7 +311,7 @@
     }), shiny::reactive(c(Concepto = "Punto de compra", .titulos_costos(periodo())[c("Mes", "Acum", "MesAnt",
       "AcumAnt")], .titulos_variacion)))
     output$composicion_nota <- racafeShiny::racafeRenderUI({
-      notas <- c("Participación sobre el total del rubro. No se grafica lo que no tiene ejecución.",
+      notas <- c("Participación sobre el total del rubro.", "No se grafica lo que no tiene ejecución.",
         if (total()$Valor <= 0) "El total no es positivo: la participación no aplica y se muestran los valores.",
         if (any(subgrupos()$Valor < 0)) "Los reversos contables van a la izquierda de cero.")
       .nota(notas)
@@ -333,7 +333,7 @@
     })
     output$cumplimiento_nota <- racafeShiny::racafeRenderUI({
       x <- subgrupos()[!is.finite(subgrupos()$Cumplimiento) & subgrupos()$Valor != 0, ]
-      .nota("La línea punteada marca el 100% del presupuesto. En rojo, lo que pasa del 101%.",
+      .nota("La línea punteada marca el 100% del presupuesto.", "En rojo, lo que pasa del 101%.",
             if (nrow(x)) paste("Costo sin presupuesto:", paste0(x$Subgrupo, " (", .formatear(x$Valor, "miles"), ")",
                                                                 collapse = "; ")))
     })

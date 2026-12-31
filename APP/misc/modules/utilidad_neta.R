@@ -115,7 +115,7 @@
       shiny::tabPanel("Estructura financiera", value = "estructura",
         shiny::fluidRow(class = "mt-3",
           shiny::column(12, class = "col-lg-7", .tabla_ui(ns("estructura"), "Estado de resultados",
-            "Los costos restan. Los porcentajes son sobre los ingresos de la columna elegida.")),
+            c("Los costos restan.", "Los porcentajes son sobre los ingresos de la columna elegida."))),
           shiny::column(12, class = "col-lg-5", .tabla_ui(ns("indicadores"), "Indicadores financieros",
             "Los costos van en positivo; un valor negativo es un reverso contable."))))),
     shiny::uiOutput(ns("concepto_detalle")))
