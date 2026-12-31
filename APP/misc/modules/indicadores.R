@@ -2,7 +2,8 @@
 # Muestra el mes, el acumulado, su composición, si la tiene, y su mes a mes.
 # Cada indicador se define en trilladora.R con:
 #   valor(periodo), formato, bueno y sumable; y, si aplican, comparar (presupuesto o meta), desglose, calidades,
-#   adicional (tablas aparte, por título) y partes (los indicadores que se siguen por separado mes a mes)
+#   adicional (tablas aparte, por título), partes (los indicadores que se siguen por separado mes a mes) y
+#   contra_mes (TRUE para comparar con el mes anterior y no con el año anterior)
 
 # Datos ----
 .leer_en <- function(periodo) function(datos) .en_periodo(datos, periodo$desde, periodo$hasta)
@@ -14,15 +15,17 @@
   })
 }
 
-## El mes y el acumulado del año de análisis y del anterior
-.cuatro_periodos <- function(periodo) {
+## El mes y el acumulado de análisis y los del año anterior o, con `contra_mes`, los del mes anterior
+.mes_previo <- function(mes) seq(mes, by = "-1 month", length.out = 2)[2]
+.cuatro_periodos <- function(periodo, contra_mes = FALSE) {
+  anterior <- if (contra_mes) .mes_previo(periodo$mes) else periodo$hasta_ant
   list(Mes = .definir_periodo(periodo$mes, FALSE), Acum = .definir_periodo(periodo$mes, TRUE),
-       MesAnt = .definir_periodo(periodo$hasta_ant, FALSE), AcumAnt = .definir_periodo(periodo$hasta_ant, TRUE))
+       MesAnt = .definir_periodo(anterior, FALSE), AcumAnt = .definir_periodo(anterior, TRUE))
 }
 
 ## Los conceptos de una tabla en los cuatro periodos. Un rubro que falta en uno está en cero; el total va al final
-.desglosar <- function(tabla, periodo, sucursal) {
-  filas <- lapply(.cuatro_periodos(periodo), function(p) .filas_sucursal(tabla, p, sucursal))
+.desglosar <- function(tabla, periodo, sucursal, contra_mes = FALSE) {
+  filas <- lapply(.cuatro_periodos(periodo, contra_mes), function(p) .filas_sucursal(tabla, p, sucursal))
   todas <- do.call(c, unname(filas))
   concepto <- vapply(todas, `[[`, "", "concepto")
   formato <- vapply(todas, `[[`, "", "formato")
@@ -41,9 +44,13 @@
   meses <- seq(racafeCore::PrimerDia(periodo$mes, uni = "year"), periodo$mes, by = "month")
   periodos <- lapply(meses, .definir_periodo, acumulado)
   if (!acumulado) periodos <- c(periodos, list(.definir_periodo(periodo$mes, TRUE)))
-  anteriores <- lapply(periodos, function(p) .definir_periodo(p$hasta_ant, p$acumulado))
+  anteriores <- lapply(periodos, function(p) {
+    .definir_periodo(if (isTRUE(indicador$contra_mes)) .mes_previo(p$mes) else p$hasta_ant, p$acumulado)
+  })
   datos <- data.frame(Mes = c(.mes_corto(meses), if (!acumulado) "ACUMULADO"),
                       Valor = vapply(periodos, indicador$valor, 0), Anterior = vapply(anteriores, indicador$valor, 0))
+  # Antes del primer mes cargado no hay dato: no es cero
+  datos$Anterior[vapply(anteriores, function(p) p$hasta < fecha_ini, NA)] <- NA
   datos$Variacion <- .cambio(datos$Valor, datos$Anterior, indicador$formato)
   if (!is.null(indicador$comparar)) {
     datos$Comparado <- vapply(periodos, indicador$comparar$valor, 0)
@@ -87,7 +94,16 @@
 }
 
 ## Títulos de los cuatro periodos
-.titulos_periodos <- function(periodo) .titulos_costos(periodo)[c("Mes", "Acum", "MesAnt", "AcumAnt")]
+.titulos_periodos <- function(periodo, contra_mes = FALSE) {
+  if (!contra_mes) return(.titulos_costos(periodo)[c("Mes", "Acum", "MesAnt", "AcumAnt")])
+  meses <- .mes_corto(c(periodo$mes, .mes_previo(periodo$mes)))
+  # Sin el año en el acumulado, los títulos caben debajo de una caja
+  stats::setNames(c(meses, paste("Acum.", tolower(sub(" .*", "", meses))))[c(1, 3, 2, 4)], c("Mes", "Acum", "MesAnt", "AcumAnt"))
+}
+## Los mismos títulos para racafeTablaIndicadores(); NULL deja los suyos, que son los del año anterior
+.columnas_mes_previo <- function(periodo) {
+  stats::setNames(.titulos_periodos(periodo, TRUE), c("mes", "acum", "mes_ant", "acum_ant"))
+}
 .titulos_variacion <- c(VarMes = "Var. mes", VarAcum = "Var. acum.")
 
 .grupos_producto <- function(producto) {
@@ -149,7 +165,8 @@
   grafica <- plotly::plot_ly(x = meses, height = 320)
   grafica <- plotly::add_bars(grafica, y = datos$Valor / escala, name = anho, marker = list(color = "#DA291C"),
     hoverinfo = "text", hovertext = ayuda(anho, datos$Valor), textposition = "none")
-  grafica <- linea(grafica, datos$Anterior, periodo$anho_ant, "#8E99A8")
+  # El mes anterior ya es la barra de al lado
+  if (!isTRUE(indicador$contra_mes)) grafica <- linea(grafica, datos$Anterior, periodo$anho_ant, "#8E99A8")
   if (!is.null(datos$Comparado)) {
     grafica <- linea(grafica, datos$Comparado, indicador$comparar$nombre, "#212529", "dash")
   }
@@ -225,7 +242,8 @@
   })
 }
 .titulos_meses <- function(indicador, periodo) {
-  c(Mes = "Mes", Valor = format(periodo$mes, "%Y"), Anterior = periodo$anho_ant, Variacion = "Variación",
+  c(Mes = "Mes", Valor = format(periodo$mes, "%Y"), Variacion = "Variación",
+    Anterior = if (isTRUE(indicador$contra_mes)) "Mes anterior" else periodo$anho_ant,
     Comparado = indicador$comparar$nombre, Cumplimiento = "Cumplimiento")
 }
 
@@ -344,16 +362,19 @@
 .indicador_server <- function(id, indicador, sucursal, periodo, apertura) {
   shiny::moduleServer(id, function(input, output, session) {
     formato <- indicador$formato
+    contra_mes <- isTRUE(indicador$contra_mes)
+    titulos <- shiny::reactive(.titulos_periodos(periodo(), contra_mes))
     meses <- shiny::reactive(.mes_a_mes(indicador, periodo()))
-    valores <- shiny::reactive(vapply(.cuatro_periodos(periodo()), indicador$valor, 0))
+    valores <- shiny::reactive(vapply(.cuatro_periodos(periodo(), contra_mes), indicador$valor, 0))
     lapply(seq_along(indicador$partes), function(i) {
       .meses_server(paste0("meses", i), shiny::reactive(indicador$partes[[i]]), periodo)
     })
 
     ## Composición y tablas adicionales ----
     tabla_periodos <- function(nombre, tabla) {
-      datos <- shiny::reactive(.desglosar(tabla, periodo(), sucursal))
-      output[[nombre]] <- racafeShiny::racafeRenderUI(.tabla_periodos(datos(), periodo(), indicador$bueno))
+      datos <- shiny::reactive(.desglosar(tabla, periodo(), sucursal, contra_mes))
+      output[[nombre]] <- racafeShiny::racafeRenderUI(.tabla_periodos(datos(), periodo(), indicador$bueno,
+        columnas = if (contra_mes) .columnas_mes_previo(periodo())))
       datos
     }
     desglose <- if (!is.null(indicador$desglose)) tabla_periodos("desglose", indicador$desglose)
@@ -361,7 +382,7 @@
       tabla_periodos(paste0("adicional", i), indicador$adicional$tablas[[i]])
     })
     if (!is.null(desglose)) output$distribucion <- racafeShiny::racafeRenderPlotly(
-      .grafica_distribucion(desglose(), .titulos_periodos(periodo()), indicador$agrupar))
+      .grafica_distribucion(desglose(), titulos(), indicador$agrupar))
 
     ## Calidades: los dos grupos abren sus calidades exactas ----
     if (!is.null(indicador$calidades)) {
@@ -455,7 +476,7 @@
       x <- valores()
       anterior <- function(corte) {
         cambio <- .cambio(x[[corte]], x[[paste0(corte, "Ant")]], formato)
-        .con_cambio(paste0(.titulos_periodos(periodo())[[paste0(corte, "Ant")]], ": ",
+        .con_cambio(paste0(titulos()[[paste0(corte, "Ant")]], ": ",
                            .formatear(x[[paste0(corte, "Ant")]], formato)), cambio, formato, indicador$bueno)
       }
       list(mes = anterior("Mes"), acumulado = anterior("Acum"), promedio = "Acumulado sobre los meses del año",
@@ -469,7 +490,7 @@
       filename = function() .nombre_archivo(indicador$archivo, sucursal),
       content = function(file) {
         periodos <- function(datos, medida = NULL) {
-          columnas <- .titulos_periodos(periodo())
+          columnas <- titulos()
           datos$Concepto <- sub("MILES DE ", "", datos$Concepto, fixed = TRUE)
           stats::setNames(datos[c("Concepto", names(columnas))],
                           c("Concepto", paste0(columnas, if (!is.null(medida)) sprintf(" (%s)", medida))))
