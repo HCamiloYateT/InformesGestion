@@ -1,4 +1,5 @@
 # Vista de Arenales: las mismas cajas y detalles de las trilladoras, con su operación y su PyG ----
+# Aquí todo se compara con el mes anterior y no con el año anterior
 .kilos_saco_arenales <- 62.5
 ## Presupuesto de cada utilidad por kilo facturado, en pesos. Es el del año vigente
 .ppto_kilo_arenales <- c(UtBruta = 937, UtOperacional = 349, UtAntesImpuesto = 335, UtNeta = 207)
@@ -13,9 +14,9 @@
   otros_costos = c("Movimientos contables de los productos de Arenales.",
                    "Incluye el ajuste a los gastos financieros, digitado manualmente."),
   impuesto = "Es el 35% de la utilidad antes de impuestos de cada mes con ganancia.",
-  kilo = c("Valor de cada concepto \u00f7 kilos facturados en el mismo periodo, en $COP y no en miles.",
-           "Las utilidades van en verde si alcanzan su presupuesto y en rojo si no.",
-           "Un año sin presupuesto registrado no se califica."),
+  kilo = "Por kilo facturado: valor \u00f7 kilos facturados en el mismo periodo, en $COP y no en miles.",
+  ppto_kilo = c("Va en verde si alcanza su presupuesto y en rojo si no.",
+                "Un año sin presupuesto registrado no se califica."),
   rotacion = c("Rotación: días que cubre el inventario promedio al ritmo del costo de venta del mes.",
                "Inventario promedio: el de los saldos inicial y final del mes, según la contabilidad."),
   posicion = c("Es la posición del último corte digitado y no cambia con el mes de análisis.",
@@ -40,7 +41,7 @@
   indicador <- function(titulo, icono, valor, fuente, formato = "coma", unidad = "Sacos", bueno = 1,
                         color = function(p) NULL, notas = NULL, ...) {
     x <- list(titulo = titulo, icono = icono, formato = formato, unidad = unidad, bueno = bueno, sumable = TRUE,
-              notas = notas, con_detalle = TRUE, valor = valor, color = color, agrupar = identity,
+              notas = notas, con_detalle = TRUE, contra_mes = TRUE, valor = valor, color = color, agrupar = identity,
               archivo = gsub(" ", "", stringr::str_to_title(.clave(titulo))),
               metodologia = .fuentes_arenales[[fuente]], ...)
     x$partes <- list(x)
@@ -52,7 +53,8 @@
   }
   ## Mes a mes, el PyG también se sigue por kilo facturado
   por_kilo <- function(x, ppto = NULL) {
-    x$por_kilo <- list(formato = "dinero", unidad = "$COP por kilo", bueno = x$bueno,
+    x$metodologia <- c(x$metodologia, .fuentes_arenales$kilo, if (!is.null(ppto)) .fuentes_arenales$ppto_kilo)
+    x$por_kilo <- list(contra_mes = TRUE, formato = "dinero", unidad = "$COP por kilo", bueno = x$bueno,
       valor = function(p) .dividir(x$valor(p), facturado(p) * .kilos_saco_arenales),
       comparar = if (!is.null(ppto)) list(nombre = "Presupuesto", cumplimiento = TRUE,
                                           valor = function(p) .meta_del_anho(ppto, p)))
@@ -100,28 +102,16 @@
                     c("otros_ingresos", "otros_costos", "ut_antes_impuestos"), c(NA, "impuesto", "ut_neta")))
 
 # Tablas ----
-## Valor por kilo facturado de todo el PyG, con el presupuesto de las utilidades en el encabezado
-.tabla_kilo_arenales <- function(indicadores, periodos, evento) {
+## Valor por kilo facturado de un concepto, para ir debajo de su caja
+.tabla_kilo_arenales <- function(clave, x, periodos, evento) {
   columnas <- c("mes", "acum", "mes_ant", "acum_ant")
-  datos <- do.call(rbind, lapply(names(indicadores), function(clave) {
-    x <- indicadores[[clave]]
-    valores <- lapply(periodos, x$por_kilo$valor)
-    color <- lapply(periodos, function(p) {
-      if (is.null(x$por_kilo$comparar)) return(NA_character_)
-      .color_meta(x$por_kilo$valor(p), x$por_kilo$comparar$valor(p))
-    })
-    data.frame(id = clave, indicador = x$titulo, formato = "dinero", sentido = x$bueno,
-               destacar = startsWith(x$titulo, "Utilidad"), stats::setNames(valores, columnas),
-               stats::setNames(color, paste0("color_", columnas)))
-  }))
-  rotulos <- c(UtBruta = "Presupuesto de utilidad bruta", UtOperacional = "operacional",
-               UtAntesImpuesto = "antes de impuestos", UtNeta = "neta")
-  metas <- lapply(names(rotulos), function(x) {
-    list(etiqueta = rotulos[[x]], formato = "dinero",
-         valores = vapply(periodos, function(p) .meta_del_anho(.ppto_kilo_arenales[[x]], p), 0))
-  })
-  racafeModulos::racafeTablaIndicadores(datos, periodos$Mes$mes, titulo = "Valor por kilo facturado ($COP)",
-    icono = "weight-hanging", tooltip = .ayuda_caja(.fuentes_arenales$kilo), metas = metas, evento = evento)
+  valores <- lapply(periodos, x$valor)
+  ppto <- if (!is.null(x$comparar)) vapply(periodos, x$comparar$valor, 0)
+  datos <- data.frame(id = clave, indicador = "$COP por kilo", formato = "dinero", sentido = x$bueno,
+                      semaforo = "ascendente", stats::setNames(valores, columnas))
+  racafeModulos::racafeTablaIndicadores(datos, periodos$Mes$mes, evento = evento,
+    metas = if (!is.null(ppto)) list(list(etiqueta = "Presupuesto", formato = "dinero", valores = ppto)),
+    columnas = .columnas_mes_previo(periodos$Mes))
 }
 
 ## Solo por mes: los saldos no se acumulan
@@ -174,8 +164,10 @@
   filas <- function(seccion) lapply(.filas_vista_arenales[[seccion]], function(claves) {
     shiny::fluidRow(lapply(claves, function(clave) {
       if (is.na(clave)) return(shiny::column(12 / length(claves), class = "d-none d-lg-block"))
+      caja <- .caja_indicador_ui(ns, clave, indicadores[[clave]])
       shiny::column(12, class = paste0("col-md-6 col-lg-", 12 / length(claves), " mb-3"),
-                    .caja_indicador_ui(ns, clave, indicadores[[clave]]))
+        if (is.null(indicadores[[clave]]$por_kilo)) caja
+        else shiny::tagList(shiny::div(class = "mb-2", caja), shiny::uiOutput(ns(paste0("kilo_", clave)))))
     }))
   })
   seccion <- function(nombre, titulo, ..., ayuda = NULL) {
@@ -187,11 +179,10 @@
       shiny::div(class = "text-muted", shiny::textOutput(ns("periodo_titulo"), inline = TRUE))),
     seccion("operativa", "Información operativa", filas("operativa")),
     seccion("financiera", "Información financiera (miles de $COP)", filas("financiera"),
-      shiny::fluidRow(
-        shiny::column(12, class = "col-lg-8 mb-3", shiny::uiOutput(ns("por_kilo")),
-          .nota("Debajo de cada valor del año, su variación frente al mismo periodo del año anterior.",
-                "Seleccione un valor para ver su detalle.")),
-        shiny::column(12, class = "col-lg-4 mb-3", shiny::uiOutput(ns("rotacion"))))),
+      shiny::fluidRow(shiny::column(12, class = "col-lg-6 mb-3", shiny::uiOutput(ns("rotacion")))),
+      .nota("Debajo de cada valor, su variación frente al mes anterior.",
+            "El acumulado se compara con el acumulado al mes anterior.",
+            "Seleccione un valor por kilo para ver su detalle.")),
     seccion("posicion", "Posición de coproductos",
       ayuda = .ayuda("Origen de los datos", .fuentes_arenales$posicion),
       shiny::div(class = "text-muted mb-2", paste("Información a:", .fecha_cierre(posicion_coproductos))),
@@ -206,12 +197,12 @@
   indicadores <- .indicadores_arenales()
   shiny::moduleServer(id, function(input, output, session) {
     periodo <- shiny::reactive(.definir_periodo(mes(), FALSE))
-    periodos <- shiny::reactive(.cuatro_periodos(periodo()))
+    periodos <- shiny::reactive(.cuatro_periodos(periodo(), TRUE))
     output$periodo_titulo <- shiny::renderText(periodo()$titulo)
 
-    ## Cajas y sus detalles, que también abren en el año anterior ----
+    ## Cajas y sus detalles, que también abren en el mes anterior ----
     previo <- shiny::reactiveVal(FALSE)
-    periodo_detalle <- shiny::reactive(.definir_periodo(if (previo()) periodo()$hasta_ant else mes(), FALSE))
+    periodo_detalle <- shiny::reactive(.definir_periodo(if (previo()) .mes_previo(mes()) else mes(), FALSE))
     detalles <- lapply(stats::setNames(nm = names(indicadores)), function(clave) {
       detalle <- .detalle_indicador(clave, indicadores[[clave]], "ARENALES", periodo_detalle, previo)
       .caja_indicador_server(clave, indicadores[[clave]], periodos, detalle)
@@ -220,8 +211,10 @@
 
     ## Tablas ----
     del_pyg <- Filter(function(x) !is.null(x$por_kilo), indicadores)
-    output$por_kilo <- racafeShiny::racafeRenderUI(
-      .tabla_kilo_arenales(del_pyg, periodos(), session$ns("kilo_celda")))
+    lapply(names(del_pyg), function(clave) {
+      output[[paste0("kilo_", clave)]] <- racafeShiny::racafeRenderUI(
+        .tabla_kilo_arenales(clave, del_pyg[[clave]]$por_kilo, periodos(), session$ns("kilo_celda")))
+    })
     output$rotacion <- racafeShiny::racafeRenderUI(.tabla_rotacion(periodos()))
     shiny::observeEvent(input$kilo_celda, {
       sel <- input$kilo_celda

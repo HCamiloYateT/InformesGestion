@@ -25,8 +25,9 @@ server de cada vista se crea la primera vez que se abre y sus detalles solo leen
 compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
 cierre (`.cierres`), con la fecha de su información, y no cambian con el mes.
 
-Arenales (`arenales.R`) usa las mismas cajas y detalles, con el PyG hasta la utilidad neta, el valor por kilo facturado
-con su presupuesto, la rotación de inventarios y la posición de coproductos del último corte.
+Arenales (`arenales.R`) usa las mismas cajas y detalles, pero se compara con el mes anterior (`contra_mes`). Trae el PyG
+hasta la utilidad neta, el valor por kilo facturado de cada concepto debajo de su caja, con su presupuesto, la rotación
+de inventarios y la posición de coproductos del último corte.
 
 ## Detalles
 
