@@ -54,7 +54,6 @@
   variable <- function(titulo, concepto) {
     indicador(titulo, "bolt", variables, concepto, formato = "miles", unidad = miles, bueno = -1)
   }
-  meta_saco <- function(concepto, formato) sprintf(" (meta: %s)", .formatear(.meta_saco(concepto)[[sucursal]], formato))
   cortes_saco <- function(leer, periodo) {
     x <- leer(cortes)
     sacos <- .valores(x, "Sacos")
@@ -87,11 +86,7 @@
       adicional = list(titulo = "Energía y movilización",
                        tablas = list("Energía" = tablas$energia, "Movilización" = tablas$movilizacion)),
       partes = list("Energía" = variable("Energía", "ENERGÍA ELÉCTRICA"),
-                    "Movilización" = variable("Movilización", "MOVILIZACIONES")),
-      notas = function(q) c(
-        ambos("KW por saco", "energia", "KW POR SACO", q, meta_saco("KW POR SACO", "numero")),
-        ambos("Movilización por saco", "movilizacion", "COSTO DE MOVILIZACIÓN POR SACO ($COP)", q,
-              meta_saco("COSTO DE MOVILIZACIÓN POR SACO", "dinero")))),
+                    "Movilización" = variable("Movilización", "MOVILIZACIONES"))),
     ut_operacional = indicador("Utilidad operacional", "gears", tablas$ut_operacional, formato = "miles",
       con_detalle = FALSE, notas = function(q) list("Ingresos \u2212 costos fijos \u2212 costos variables")),
     otros_ingresos = indicador("Otros ingresos", "circle-plus", tablas$otros_ingresos, formato = "miles",
@@ -128,8 +123,9 @@
 .secciones_trilladora <- c(operativa = "Información operativa", financiera = "Información financiera (miles de $COP)",
                            puntos = "Utilidad de los puntos de compra", otros = "Otros indicadores")
 
-## Tablas junto a las cajas. Cada fila trae la tabla y el concepto del Consolidado, su rótulo y el detalle que abre;
-## `bueno` dice si su variación se califica (.indicadores_trilladora)
+## Tablas junto a las cajas. La que solo amplía la caja que tiene encima no lleva título: su ayuda va en la de la caja.
+## Cada fila trae la tabla y el concepto del Consolidado, su rótulo y el detalle que abre; `bueno` dice si su
+## variación se califica (.indicadores_trilladora)
 .tablas_trilladora <- list(
   ejecucion = list(filas = list(c("compras", "PRESUPUESTO DE COMPRAS", "Presupuesto", NA, bueno = 0),
                                 c("compras", "% DE CUMPLIMIENTO", "Cumplimiento", NA, bueno = 1))),
@@ -147,38 +143,41 @@
               "Cumplimiento: sacos despachados \u00f7 meta. Un guion indica que no hay meta registrada."),
     filas = list(c("meta_despachos", "META DE DESPACHOS (SACOS)", "Meta (sacos)", NA, bueno = 0),
                  c("meta_despachos", "% DE CUMPLIMIENTO", "Cumplimiento", NA, bueno = 1))),
-  superiores = list(titulo = "Preparaciones superiores", icono = "award", ayuda = .fuentes$superiores,
+  superiores = list(titulo = "Preparaciones superiores", icono = "award", metas = c("Meta mínima" = "superiores"),
+    ayuda = c(.fuentes$superiores, "Verde si alcanza la meta de su año y rojo si no."),
     filas = list(c("superiores", "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", "Resultado", "superiores", bueno = 0))),
-  oportunidad = list(titulo = "Oportunidad logística", icono = "clock",
-    ayuda = "Digitada manualmente, la del mes y la acumulada.",
+  oportunidad = list(titulo = "Oportunidad logística", icono = "clock", metas = c("Meta mínima" = "oportunidad"),
+    ayuda = c("Digitada manualmente, la del mes y la acumulada.",
+              "Verde si alcanza la meta y rojo si no. Un año sin meta registrada no se califica."),
     filas = list(c("oportunidad", "OPORTUNIDAD LOGÍSTICA", "Resultado", "oportunidad", bueno = 0))),
-  rechazos = list(titulo = "Indicadores de rechazos", icono = "ban",
-    ayuda = "Sacos rechazados \u00f7 sacos despachados en el mismo periodo.",
+  rechazos = list(metas = c("Meta máxima" = "rechazos", "Límite aceptable" = "rechazos_limite"),
+    ayuda = c("Sobre despachos: sacos rechazados \u00f7 sacos despachados en el mismo periodo.",
+              "Verde hasta la meta, ámbar hasta el límite aceptable y rojo si lo supera.",
+              "Un año sin meta registrada no se califica."),
     filas = list(c("rechazos_ind", "% DE RECHAZOS SOBRE DESPACHOS", "Sobre despachos", "rechazos", bueno = 0))),
-  reclamos = list(titulo = "Indicadores de reclamos", icono = "comment-dots",
-    ayuda = c("Sacos con reclamo \u00f7 sacos despachados en el mismo periodo.", "No tiene meta: no se califica."),
-    filas = list(c("reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", "Sobre despachos", "reclamos", bueno = 0))))
+  reclamos = list(
+    ayuda = c("Sobre despachos: sacos con reclamo \u00f7 sacos despachados en el mismo periodo.",
+              "No tiene meta: no se califica."),
+    filas = list(c("reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", "Sobre despachos", "reclamos", bueno = 0))),
+  energia = list(titulo = "Indicadores de energía", icono = "bolt", metas = c(Meta = "KW POR SACO"),
+    ayuda = c("Energía consumida, digitada manualmente, \u00f7 sacos producidos en el mismo periodo.",
+              "Verde hasta la meta y rojo si la supera."),
+    filas = list(c("energia", "KW POR SACO", "kWh por saco", "costos_variables", bueno = -1))),
+  movilizacion = list(titulo = "Indicadores de movilización", icono = "people-carry-box",
+    metas = c(Meta = "COSTO DE MOVILIZACIÓN POR SACO"),
+    ayuda = c("En $COP por saco, no en miles.",
+              "Costo contable de movilización, sin los puntos de compra, \u00f7 sacos producidos en el mismo periodo.",
+              "Verde hasta la meta y rojo si la supera."),
+    filas = list(c("movilizacion", "COSTO DE MOVILIZACIÓN POR SACO ($COP)", "Movilización por saco", "costos_variables",
+                   bueno = -1))))
 
-## Metas de esas tablas, como están en .metas_porcentuales, con su valor en cada periodo
-.metas_trilladora <- list(superiores = c("Meta mínima" = "superiores"), oportunidad = c("Meta mínima" = "oportunidad"),
-                          rechazos = c("Meta máxima" = "rechazos", "Límite aceptable" = "rechazos_limite"))
-.metas_periodos <- function(nombre, periodos) {
-  x <- .metas_trilladora[[nombre]]
+## Metas de una tabla en cada periodo: las porcentuales cambian con el año y las de por saco, con la sucursal
+.metas_periodos <- function(metas, periodos, sucursal, formato) {
   unname(Map(function(etiqueta, meta) {
-    list(etiqueta = etiqueta, valores = vapply(periodos, .metas_porcentuales[[meta]], 0))
-  }, names(x), x))
-}
-
-## La ayuda dice las metas de cada año, porque pueden cambiar, y cómo se califica
-.ayuda_metas <- function(nombre) {
-  q <- .cuatro_periodos(.definir_periodo(fecha_ej, FALSE))[c("Mes", "MesAnt")]
-  x <- .metas_periodos(nombre, q)
-  if (!length(x)) return(NULL)
-  anhos <- vapply(q, function(p) format(p$mes, "%Y"), "")
-  c(unlist(lapply(x, function(meta) paste0(meta$etiqueta, " ", anhos, ": ",
-      ifelse(is.na(meta$valores), "sin registro, no se califica", .porcentaje(meta$valores)), "."))),
-    if (length(x) > 1) "Verde hasta la meta, ámbar hasta el límite aceptable y rojo si lo supera."
-    else "Verde si alcanza la meta y rojo si no.")
+    del_periodo <- .metas_porcentuales[[meta]]
+    list(etiqueta = etiqueta, formato = formato,
+         valores = if (is.null(del_periodo)) .meta_saco(meta)[[sucursal]] else vapply(periodos, del_periodo, 0))
+  }, names(metas), metas))
 }
 
 ## Un periodo sin presupuesto registrado no es un presupuesto de cero
@@ -233,7 +232,9 @@
   indicadores <- .indicadores_trilladora(sucursal)
   caja <- function(clave) {
     x <- indicadores[[clave]]
-    racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, x$metodologia),
+    debajo <- .tablas_trilladora[[clave]]
+    ayuda <- c(x$metodologia, if (is.null(debajo$titulo)) debajo$ayuda)
+    racafeModulos::cajaValor_ui(ns(clave), icono = x$icono, texto = .titulo_caja(x$titulo, ayuda),
       mostrar_boton = x$con_detalle, label_boton = NULL, icono_boton = "magnifying-glass-chart", button_size = "icon",
       tooltip = paste("Ver detalle de", x$titulo), detalle = shiny::uiOutput(ns(paste0(clave, "_acumulado"))),
       footer = shiny::uiOutput(ns(paste0(clave, "_notas"))))
@@ -245,14 +246,14 @@
                                     if (length(contenido)) " mb-3" else " d-none d-lg-block"),
                   contenido)
   }
+  tabla <- function(nombre) shiny::uiOutput(ns(paste0("tabla_", nombre)))
   filas <- function(seccion) lapply(.filas_trilladora[[seccion]], function(claves) {
     shiny::fluidRow(lapply(claves, function(clave) {
       if (is.na(clave) || is.null(indicadores[[clave]])) return(columna(3))
       columna(12 / length(claves), caja(clave))
     }))
   })
-  tabla <- function(nombre) shiny::uiOutput(ns(paste0("tabla_", nombre)))
-  nota_puntos <- function() .nota("Debajo de cada valor del año, su variación frente al mismo periodo del año anterior.",
+  nota_puntos <- function() .nota("Debajo de cada valor del año, su variación frente al mismo periodo del anterior.",
     "En los porcentajes, la variación va en puntos porcentuales (pp).", "Seleccione un resultado para ver su detalle.")
   seccion <- function(nombre, ..., ayuda = NULL) {
     titulo <- .secciones_trilladora[[nombre]]
@@ -281,7 +282,11 @@
         columna(6, shiny::div(class = "mb-3", caja("rechazos")), tabla("rechazos")),
         columna(6, shiny::div(class = "mb-3", caja("reclamos")), tabla("reclamos")),
         shiny::column(12, class = "mb-3", nota_puntos()))),
-    seccion("financiera", filas("financiera")),
+    seccion("financiera", filas("financiera")[1],
+      # Bajo Costos variables, en su propia fila para que las cuatro cajas conserven la misma altura
+      shiny::fluidRow(columna(3), columna(3), columna(3, tabla("energia"), shiny::div(class = "mt-2",
+                                                                                     tabla("movilizacion")))),
+      filas("financiera")[-1]),
     if (length(.puntos_trilladora(sucursal))) seccion("puntos",
       ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
       shiny::div(style = "overflow-x:auto;", shiny::uiOutput(ns("tabla_puntos-tabla")))),
@@ -399,7 +404,7 @@
     ## Tablas de indicadores: cada valor abre su detalle en el mes o en el acumulado ----
     lapply(names(.tablas_trilladora), function(nombre) {
       x <- .tablas_trilladora[[nombre]]
-      ayuda <- if (!is.null(x$titulo)) .ayuda_caja(c(x$ayuda, .ayuda_metas(nombre)))
+      ayuda <- if (!is.null(x$titulo)) .ayuda_caja(x$ayuda)
       output[[paste0("tabla_", nombre)]] <- racafeShiny::racafeRenderUI({
         datos <- lapply(x$filas, function(fila) {
           q <- lapply(periodos(), function(p) {
@@ -414,8 +419,9 @@
                      stats::setNames(lapply(q, `[[`, "valor"), columnas),
                      stats::setNames(color, paste0("color_", columnas)))
         })
-        racafeModulos::racafeTablaIndicadores(do.call(rbind, datos), periodo()$mes, titulo = x$titulo, icono = x$icono,
-          tooltip = ayuda, metas = .metas_periodos(nombre, periodos()), evento = session$ns("tabla_celda"))
+        datos <- do.call(rbind, datos)
+        racafeModulos::racafeTablaIndicadores(datos, periodo()$mes, titulo = x$titulo, icono = x$icono, tooltip = ayuda,
+          metas = .metas_periodos(x$metas, periodos(), sucursal, datos$formato[1]), evento = session$ns("tabla_celda"))
       })
     })
     abren <- unique(unlist(lapply(.tablas_trilladora, function(x) vapply(x$filas, `[[`, "", 4))))
