@@ -94,6 +94,8 @@
 
 ## Valor del mismo periodo del año anterior y su variación
 .nota_anterior <- function(valor, anterior, periodo, formato = "coma", bueno = 1) {
+  # Al abrir el detalle del año anterior, el previo a ese no está cargado y no es cero
+  if (periodo$desde_ant < fecha_ini) return(paste0(periodo$anho_ant, ": sin datos"))
   .con_cambio(paste0(periodo$anho_ant, ": ", .formatear(anterior, formato)), .dividir(valor - anterior, anterior),
               bueno = bueno)
 }

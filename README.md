@@ -18,7 +18,8 @@ Consolidado se cambia entre acumulado o mensual y entre sucursal o total.
 
 Las trilladoras (`trilladora.R`) conservan la disposición de la versión anterior. Cada caja trae el mes y el acumulado,
 los dos con el año anterior y su variación. Proveedores, procedencia, superiores, oportunidad, la utilidad de los puntos
-de compra y el último cierre van en tablas.
+de compra y el último cierre van en tablas. Las de ejecución presupuestal, proveedores y procedencia llevan la variación
+junto al valor del año; al elegir un valor del año anterior, el detalle abre en ese año.
 Los valores salen de las tablas del Consolidado (`.tablas_consolidado`), así que siempre coinciden con su columna. El
 server de cada vista se crea la primera vez que se abre y sus detalles solo leen su sucursal. La sección de puntos de
 compra solo aparece en las trilladoras que los tienen. Las existencias, el café sin negociar y las ofertas son del último
