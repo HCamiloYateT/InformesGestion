@@ -76,11 +76,8 @@
       comparar = comparar("Meta", function(p) de("meta_despachos", "META DE DESPACHOS (SACOS)", p)$valor)),
     oportunidad = indicador("Oportunidad logística", "clock", tablas$oportunidad, "OPORTUNIDAD LOGÍSTICA", "porcentaje",
       sumable = FALSE, fuente = "oportunidad", comparar = comparar("Meta", .metas_porcentuales$oportunidad, FALSE)),
-    rechazos = con_producto("rechazos", "Rechazos (sacos de 70 kg)", "ban", unidad = "Sacos", bueno = -1,
-      notas = function(q) ambos("Sobre despachos", "rechazos_ind", "% DE RECHAZOS SOBRE DESPACHOS", q,
-                                paste0(" (meta: hasta ", .porcentaje(.meta_rechazos[["meta"]]), ")"))),
-    reclamos = con_producto("reclamos", "Reclamos (sacos de 70 kg)", "comment-dots", unidad = "Sacos", bueno = -1,
-      notas = function(q) ambos("Sobre despachos", "reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", q)),
+    rechazos = con_producto("rechazos", "Rechazos (sacos de 70 kg)", "ban", unidad = "Sacos", bueno = -1),
+    reclamos = con_producto("reclamos", "Reclamos (sacos de 70 kg)", "comment-dots", unidad = "Sacos", bueno = -1),
     ingresos = con_producto("ingresos", "Ingreso estándar", "money-bill-wave", formato = "miles", unidad = miles),
     costos_fijos = indicador("Costos fijos", "building", tablas$costos_fijos, formato = "miles", bueno = -1,
       fuente = "costos_fijos",
@@ -146,7 +143,22 @@
                    c("meta_despachos", "% DE CUMPLIMIENTO", "Cumplimiento", NA, bueno = 1)),
   superiores = list(c("superiores", "% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", "Resultado", "superiores",
                       bueno = 0)),
-  oportunidad = list(c("oportunidad", "OPORTUNIDAD LOGÍSTICA", "Resultado", "oportunidad", bueno = 0)))
+  oportunidad = list(c("oportunidad", "OPORTUNIDAD LOGÍSTICA", "Resultado", "oportunidad", bueno = 0)),
+  rechazos = list(c("rechazos_ind", "% DE RECHAZOS SOBRE DESPACHOS", "Sobre despachos", "rechazos", bueno = 0)),
+  reclamos = list(c("reclamos_ind", "% DE RECLAMOS SOBRE DESPACHOS", "Sobre despachos", "reclamos", bueno = 0)))
+
+## Metas de esas tablas, como están en .metas_porcentuales. Si es la misma en los cuatro periodos va en el
+## encabezado; si cambia, o falta en alguno, cada una es una fila
+.metas_trilladora <- list(superiores = c("Meta mínima" = "superiores"), oportunidad = c("Meta mínima" = "oportunidad"),
+                          rechazos = c("Meta máxima" = "rechazos", "Límite aceptable" = "rechazos_limite"))
+.metas_periodos <- function(nombre, periodos) {
+  lapply(.metas_trilladora[[nombre]], function(meta) lapply(periodos, function(p) {
+    list(valor = .metas_porcentuales[[meta]](p), formato = "porcentaje", color = "#6C757D")
+  }))
+}
+.metas_comunes <- function(metas) {
+  all(vapply(metas, function(x) length(unique(vapply(x, `[[`, 0, "valor"))) == 1, TRUE))
+}
 
 ## Variación entre paréntesis: tasa con un decimal o, si es un porcentaje, puntos con dos.
 ## El signo y el color salen de lo que se muestra, para no escribir -0.0%
@@ -234,22 +246,28 @@
     shiny::div(style = "overflow-x:auto;", if (...length()) shiny::h6(class = "font-weight-bold mb-2", ...),
                shiny::uiOutput(ns(paste0("tabla_", nombre, "-tabla"))))
   }
-  # Título con su icono y su ayuda y, a la derecha, la meta vigente
-  con_icono <- function(icono, titulo, fuente, meta = NULL) {
+  # Título con su icono y su ayuda y, a la derecha, la meta si es común
+  con_icono <- function(icono, titulo, fuente, tabla = NULL) {
     izquierda <- shiny::tagList(shiny::icon(icono, class = "mr-2", style = "color:#DA291C;"),
                                 .titulo_caja(titulo, fuente))
-    if (is.null(meta)) return(izquierda)
+    if (is.null(tabla)) return(izquierda)
     shiny::div(class = "d-flex align-items-center", izquierda,
-      shiny::span(class = "ml-auto small text-muted", paste("Meta:", .porcentaje(meta))))
+      shiny::uiOutput(ns(paste0("meta_", tabla)), inline = TRUE, class = "ml-auto small text-muted"))
   }
-  # La ayuda dice la meta de cada año, porque puede cambiar
+  # La ayuda dice las metas de cada año, porque pueden cambiar, y cómo se califica
   metas <- function(nombre) {
-    vapply(.cuatro_periodos(.definir_periodo(fecha_ej, FALSE))[c("Mes", "MesAnt")], function(p) {
-      meta <- .metas_porcentuales[[nombre]](p)
-      paste0("Meta ", format(p$mes, "%Y"), ": ",
+    q <- .cuatro_periodos(.definir_periodo(fecha_ej, FALSE))[c("Mes", "MesAnt")]
+    x <- .metas_periodos(nombre, q)
+    c(unlist(lapply(names(x), function(rotulo) vapply(names(q), function(i) {
+      meta <- x[[rotulo]][[i]]$valor
+      paste0(rotulo, " ", format(q[[i]]$mes, "%Y"), ": ",
              if (is.na(meta)) "sin registro, no se califica" else .porcentaje(meta), ".")
-    }, "", USE.NAMES = FALSE)
+    }, "")), use.names = FALSE),
+    if (length(x) > 1) "Verde hasta la meta, ámbar hasta el límite aceptable y rojo si lo supera."
+    else "Verde si alcanza la meta y rojo si no.")
   }
+  nota_puntos <- function() .nota("Entre paréntesis, la variación frente al mismo periodo del año anterior.",
+    "En los porcentajes, la variación va en puntos porcentuales (pp).", "Seleccione un resultado para ver su detalle.")
   seccion <- function(nombre, ..., ayuda = NULL) {
     titulo <- .secciones_trilladora[[nombre]]
     racafeShiny::racafeCollapsible(ns(nombre), titulo, open = TRUE, ...,
@@ -270,8 +288,8 @@
           shiny::hr(class = "my-2"),
           tabla("procedencia", con_icono("map-location-dot", "Indicadores de procedencia", c(
             "Número de municipios: los de origen del café recibido en el periodo.", .fuentes$procedencia))),
-          .nota(paste("Entre paréntesis, la variación frente al mismo periodo del año anterior.",
-                      "Seleccione un valor para ver su detalle.")))),
+          .nota("Entre paréntesis, la variación frente al mismo periodo del año anterior.",
+                "Seleccione un valor para ver su detalle."))),
       shiny::fluidRow(
         columna(3, shiny::div(caja("produccion"))), columna(3, shiny::div(caja("despachos"))),
         shiny::column(12, class = "col-lg-6 mb-3",
@@ -279,13 +297,19 @@
             "Cumplimiento: sacos despachados \u00f7 meta. Un guion indica que no hay meta registrada."))),
           shiny::hr(class = "my-2"),
           tabla("superiores", con_icono("award", "Preparaciones superiores",
-                                        c(.fuentes$superiores, metas("superiores")), meta_superiores)),
+                                        c(.fuentes$superiores, metas("superiores")), "superiores")),
           shiny::hr(class = "my-2"),
           tabla("oportunidad", con_icono("clock", "Oportunidad logística", c(
-            "Digitada manualmente, la del mes y la acumulada.", metas("oportunidad")), .meta_oportunidad)),
-          .nota(paste("Entre paréntesis, la variación frente al mismo periodo del año anterior; en los porcentajes,",
-                      "en puntos porcentuales (pp). Seleccione un resultado para ver su detalle.")))),
-      shiny::fluidRow(columna(6, caja("rechazos")), columna(6, caja("reclamos")))),
+            "Digitada manualmente, la del mes y la acumulada.", metas("oportunidad")), "oportunidad")),
+          nota_puntos())),
+      shiny::fluidRow(
+        columna(6, shiny::div(class = "mb-3", caja("rechazos")), tabla("rechazos",
+          con_icono("ban", "Indicadores de rechazos", c(
+            "Sacos rechazados \u00f7 sacos despachados en el mismo periodo.", metas("rechazos")), "rechazos"))),
+        columna(6, shiny::div(class = "mb-3", caja("reclamos")), tabla("reclamos",
+          con_icono("comment-dots", "Indicadores de reclamos", c(
+            "Sacos con reclamo \u00f7 sacos despachados en el mismo periodo.", "No tiene meta: no se califica.")))),
+        shiny::column(12, class = "mb-3", nota_puntos()))),
     seccion("financiera", filas("financiera")),
     if (length(.puntos_trilladora(sucursal))) seccion("puntos",
       ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
@@ -407,17 +431,23 @@
     # que solo admite texto. Sin detalle, la celda no se puede seleccionar
     lapply(names(.tablas_trilladora), function(nombre) {
       filas <- .tablas_trilladora[[nombre]]
-      rotulos <- vapply(filas, `[[`, "", 3)
-      # Una lista por indicador con sus cuatro periodos
-      valores <- shiny::reactive(lapply(filas, function(x) lapply(periodos(), function(p) {
+      metas <- shiny::reactive(.metas_periodos(nombre, periodos()))
+      if (length(.metas_trilladora[[nombre]])) output[[paste0("meta_", nombre)]] <- racafeShiny::racafeRenderUI(
+        if (.metas_comunes(metas())) paste(vapply(names(metas()), function(x) {
+          paste0(x, ": ", .porcentaje(metas()[[x]]$Mes$valor))
+        }, ""), collapse = " \u00b7 "))
+      # Una lista por fila con sus cuatro periodos: los indicadores y, después, las metas que cambian
+      valores <- shiny::reactive(c(lapply(filas, function(x) lapply(periodos(), function(p) {
         y <- Find(function(y) y$concepto == x[2], .filas_sucursal(.tablas_consolidado[[x[1]]], p, sucursal))
         if (nombre == "ejecucion" && !.con_presupuesto(sucursal, p)) y$valor <- NA_real_
         y
-      })))
+      })), if (!.metas_comunes(metas())) metas()))
+      rotulos <- shiny::reactive(c(vapply(filas, `[[`, "", 3), names(valores())[-seq_along(filas)]))
       id <- paste0("tabla_", nombre)
       evento <- session$ns(paste0(id, "_celda"))
       columnas <- c("Mes", "Acum", "MesAnt", "AcumAnt")
       celda <- function(valor, indice, columna) {
+        if (indice > length(filas)) return(valor)
         x <- valores()[[indice]]
         contenido <- shiny::tagList(valor, if (!endsWith(columna, "Ant")) .variacion_celda(x[[columna]]$valor,
           x[[paste0(columna, "Ant")]]$valor, x[[columna]]$formato, as.numeric(filas[[indice]][["bueno"]])))
@@ -426,13 +456,14 @@
           style = "padding:0;font:inherit;color:inherit;",
           onclick = sprintf("Shiny.setInputValue('%s',{fila:%s,col:'%s'},{priority:'event'});", evento,
                             indice, columna),
-          `aria-label` = paste(rotulos[indice], .titulos_periodos(periodo())[[columna]], valor), contenido)
+          `aria-label` = paste(rotulos()[indice], .titulos_periodos(periodo())[[columna]], valor), contenido)
       }
       estilo <- function(valor, indice, columna) {
         x <- valores()[[indice]][[columna]]
         historico <- endsWith(columna, "Ant")
         list(color = if (!is.null(x$color) && is.finite(x$valor)) x$color else if (historico) "#6C757D",
-             fontWeight = if (!historico) "bold", background = if (historico) "#F1F3F5")
+             fontWeight = if (!historico && indice <= length(filas)) "bold",
+             background = if (historico) "#F1F3F5")
       }
       base <- function(datos, ...) {
         # Las del costado derecho llevan las columnas alineadas. La de compras tiene el ancho de su caja:
@@ -443,7 +474,7 @@
       }
       racafeModulos::TablaVancouver(id, data = shiny::reactive({
         textos <- lapply(valores(), function(x) lapply(x, function(y) .formatear(y$valor, y$formato)))
-        cbind(Concepto = rotulos, do.call(rbind, lapply(textos, as.data.frame)))
+        cbind(Concepto = rotulos(), do.call(rbind, lapply(unname(textos), as.data.frame)))
       }), col_specs = sapply(columnas, function(x) list(cell = celda, style = estilo), simplify = FALSE),
         etiquetas_fn = function(x) {
           titulos <- .titulos_periodos(periodo())

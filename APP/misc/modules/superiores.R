@@ -53,7 +53,20 @@
   .detalle_ui(ns, .cajas_superiores,
     shiny::tagList(.buscador(ns, "Buscar nombre, marca o lote"),
                    .botones(ns("tipo"), c("Todas", "Superior", "Estándar", "Sin marcar"))),
-    .tabla_ui(ns("tabla"), larga = TRUE))
+    racafeForms::racafeTabs(id = "pestana", ns = ns, engine = "bs4dash",
+      shiny::tabPanel("Lotes", value = "lotes", shiny::div(class = "mt-3", .tabla_ui(ns("tabla"), larga = TRUE))),
+      shiny::tabPanel("Mes a mes", value = "meses", .meses_ui(ns("meses")),
+        .nota("Porcentaje de superiores sobre los despachos sin consumos.",
+              "La búsqueda y el tipo no lo cambian."))))
+}
+
+## El porcentaje de una sucursal con su meta, para seguirlo mes a mes. Espera a que se abra el detalle
+.indicador_superiores <- function(sucursal) {
+  # Sin esto, el reactivo que la llama no dependería de la sucursal elegida
+  force(sucursal)
+  list(formato = "porcentaje", unidad = "% de superiores", bueno = 1,
+       valor = function(p) .filas_sucursal(.tablas_consolidado$superiores, p, shiny::req(sucursal))[[1]]$valor,
+       comparar = list(nombre = "Meta", valor = .metas_porcentuales$superiores, cumplimiento = FALSE))
 }
 
 # Server ----
@@ -127,15 +140,20 @@
       },
       footer = shiny::reactive({
         datos <- visibles()
-        sprintf("Seleccione una fila para abrir el siguiente nivel. Se muestran %s de %s lotes, con %s sacos (%s).",
-                .formatear(nrow(datos), "coma"), .formatear(nrow(detalle()), "coma"),
-                .formatear(sum(datos$Sacos), "coma"), .porcentaje(.dividir(sum(datos$Sacos), sacos()$total)))
+        c("Seleccione una fila para abrir el siguiente nivel.",
+          sprintf("Se muestran %s de %s lotes, con %s sacos (%s).",
+                  .formatear(nrow(datos), "coma"), .formatear(nrow(detalle()), "coma"),
+                  .formatear(sum(datos$Sacos), "coma"), .porcentaje(.dividir(sum(datos$Sacos), sacos()$total))))
       }))
     shiny::observeEvent(tabla$seleccion(), {
       fila <- tabla$seleccion()$fila
       tabla$limpiar()
       if (fila$Nivel %in% 1:3) abiertos(.alternar(abiertos(), fila$Id))
     })
+
+    ## Mes a mes ----
+    mensual <- shiny::reactive(.indicador_superiores(universo()$sucursal))
+    .meses_server("meses", mensual, periodo)
 
     output$excel <- shiny::downloadHandler(
       filename = function() .nombre_archivo("PreparacionesSuperiores", universo()$sucursal),
@@ -144,7 +162,8 @@
                       Lote = "Lote", Tipo = "Tipo", Sacos = "Sacos")
         hoja <- stats::setNames(visibles()[names(columnas)], columnas)
         hoja[["Participación (%)"]] <- .dividir(hoja$Sacos, sacos()$total)
-        .guardar_excel(list(Lotes = hoja, Nota = .nota_excel(periodo(), universo()$sucursal,
+        .guardar_excel(list(Lotes = hoja, "Mes a mes" = .hoja_meses(mensual(), periodo()),
+                            Nota = .nota_excel(periodo(), universo()$sucursal,
           paste("Despachos sin consumos (sacos):", .formatear(sacos()$total, "coma")),
           paste("Preparaciones superiores:", .porcentaje(parte())), paste("Filtro:", input$tipo),
           paste("Búsqueda:", .texto(buscar())), "La participación es sobre todos los despachos sin consumos.")), file)

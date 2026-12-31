@@ -56,6 +56,8 @@ El dinero va en miles de $COP; solo el costo de movilización por saco va en pes
 movilización salen de los datos; las de rechazos y oportunidad
 logística son `.meta_rechazos` y `.meta_oportunidad` (`consolidado.R`). Reclamos no tiene meta.
 Una meta igual para todas las trilladoras va en la nota de la tabla; si cambia entre ellas, en una fila.
+En cada trilladora, una meta igual en los cuatro periodos va en el encabezado de su tabla; si cambia o falta en alguno,
+en una fila (`.metas_trilladora`). Las constantes solo aplican al año vigente: el anterior queda sin calificar.
 
 ## Descarga en Excel
 
