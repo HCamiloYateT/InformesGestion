@@ -40,7 +40,8 @@
   contra <- function(rotulo, tabla, concepto, periodos) lapply(unname(periodos), function(p) {
     periodo <- tolower(.largo_periodo(p))
     shiny::tagList(paste0(rotulo, if (p$acumulado) " del " else " de ", periodo, ": "),
-                   shiny::tags$b(.formatear(de(tabla, concepto, p)$valor, "coma")), " (", dato(de(tabla, "% DE CUMPLIMIENTO", p)), ")")
+                   shiny::tags$b(.formatear(de(tabla, concepto, p)$valor, "coma")), " (",
+                   dato(de(tabla, "% DE CUMPLIMIENTO", p)), ")")
   })
   # Una línea con el mes y el acumulado
   ambos <- function(rotulo, tabla, concepto, q, final = NULL) {
