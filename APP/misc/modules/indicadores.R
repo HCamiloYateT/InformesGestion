@@ -192,14 +192,11 @@
     etiquetas_fn = function(x) as.list(titulos()[x]), ...)
 }
 
-## Los cuatro periodos con sus dos variaciones, ya con formato
-.textos_periodos <- function(x, formato = x$Formato) {
-  dar <- function(valor) unname(mapply(.formatear, valor, formato))
-  variar <- function(valor, anterior) {
-    unname(mapply(function(a, b, f) .texto_cambio(.cambio(a, b, f), f), valor, anterior, formato))
-  }
-  data.frame(Concepto = x$Concepto, Mes = dar(x$Mes), MesAnt = dar(x$MesAnt), VarMes = variar(x$Mes, x$MesAnt),
-             Acum = dar(x$Acum), AcumAnt = dar(x$AcumAnt), VarAcum = variar(x$Acum, x$AcumAnt))
+## Los cuatro periodos con la variación debajo de cada valor. `bueno` dice si subir es favorable
+.tabla_periodos <- function(x, periodo, bueno, formato = x$Formato, ...) {
+  racafeModulos::racafeTablaIndicadores(periodo = periodo$mes, ..., datos = data.frame(indicador = x$Concepto,
+    mes = x$Mes, acum = x$Acum, mes_ant = x$MesAnt, acum_ant = x$AcumAnt, formato = formato, sentido = bueno,
+    destacar = x$Concepto == "TOTAL"))
 }
 
 # Mes a mes, con interruptor para ver el acumulado ----
@@ -268,11 +265,11 @@
         shiny::div(class = "mt-3", tabla("calidades")),
         plotly::plotlyOutput(ns("grafica_calidades"), height = "300px")),
       if (!is.null(indicador$desglose)) shiny::tabPanel("Composición", value = "desglose",
-        shiny::fluidRow(class = "mt-3", shiny::column(12, class = "col-lg-7", tabla("desglose")),
+        shiny::fluidRow(class = "mt-3", shiny::column(12, class = "col-lg-7", shiny::uiOutput(ns("desglose"))),
           shiny::column(12, class = "col-lg-5", plotly::plotlyOutput(ns("distribucion"), height = "300px")))),
       if (!is.null(indicador$adicional)) shiny::tabPanel(indicador$adicional$titulo, value = "adicional",
         lapply(seq_along(indicador$adicional$tablas), function(i) {
-          shiny::tagList(titulo(names(indicador$adicional$tablas)[i]), tabla(paste0("adicional", i)))
+          shiny::tagList(titulo(names(indicador$adicional$tablas)[i]), shiny::uiOutput(ns(paste0("adicional", i))))
         })),
       shiny::tabPanel("Mes a mes", value = "meses", lapply(seq_along(indicador$partes), function(i) {
         .meses_ui(ns(paste0("meses", i)), names(indicador$partes)[i])
@@ -293,8 +290,7 @@
     ## Composición y tablas adicionales ----
     tabla_periodos <- function(nombre, tabla) {
       datos <- shiny::reactive(.desglosar(tabla, periodo(), sucursal))
-      .tabla_textos(nombre, shiny::reactive(.textos_periodos(datos())), bueno = indicador$bueno,
-        shiny::reactive(c(Concepto = " ", .titulos_periodos(periodo()), .titulos_variacion)))
+      output[[nombre]] <- racafeShiny::racafeRenderUI(.tabla_periodos(datos(), periodo(), indicador$bueno))
       datos
     }
     desglose <- if (!is.null(indicador$desglose)) tabla_periodos("desglose", indicador$desglose)
