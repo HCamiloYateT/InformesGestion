@@ -57,7 +57,6 @@
     concepto <- vapply(filas, `[[`, "", "concepto")
     destino <- .destinos[[tabla]]
     rotulo <- ifelse(concepto %in% names(destino), destino[concepto], concepto)
-    rotulo[concepto == "META"] <- NA
     valor <- do.call(rbind, lapply(filas, `[[`, "valor"))
     colnames(valor) <- c(.trilladoras, "TOTAL")
     rownames(valor) <- .llave(destino[["seccion"]], rotulo)
@@ -179,17 +178,11 @@
   sin_fila
 }
 
-## Detalle de los costos fijos del año, en pesos
+## Movimientos contables de costos fijos y variables del año, en pesos
 .hoja_costos <- function(mes, sucursal = NULL) {
   anual <- .definir_periodo(mes, TRUE)
-  datos <- .en_periodo(costos_fijos, anual$desde, anual$hasta)
-  if (!is.null(sucursal)) datos <- datos[datos$Sucursal == sucursal, ]
-  datos <- data.frame(Sucursal = datos$Sucursal, Fecha = datos$Fecha, Item = .sin_clasificar(datos$Grupo),
-                      Detalle = .sin_clasificar(datos$Subgrupo), Valor = datos$Valor,
-                      PresupuestoMes = datos$Presupuesto)
-  datos$CumplimientoMes <- ifelse(datos$PresupuestoMes %in% 0, NA, datos$Valor / datos$PresupuestoMes)
-  datos <- datos[order(datos$Sucursal, datos$Fecha, datos$Item, datos$Detalle), ]
-  if (is.null(sucursal)) datos else datos[-1]
+  datos <- as.data.frame(.en_periodo(movimientos_costos, anual$desde, anual$hasta))
+  if (is.null(sucursal)) datos else datos[datos$Sucursal == sucursal, names(datos) != "Sucursal"]
 }
 
 ## Formación de la utilidad neta por mes, en pesos; los costos van en negativo
@@ -213,7 +206,7 @@
                    .valores_trilladoras(.definir_periodo(mes, acumulado)),
                    .valores_trilladoras(.definir_periodo(anterior, acumulado)), por_mes = FALSE)
     })
-    wb$add_data("Costos", .hoja_costos(mes))
+    wb$add_data("Costos", .hoja_costos(mes), na = "")
   } else {
     sucursal <- toupper(.secciones[[id]])
     valores <- if (id == "arenales") .valores_arenales else function(periodo) {
@@ -224,7 +217,7 @@
                              .valores_por_mes(anterior, valores), por_mes = TRUE)
     if (id != "arenales") {
       wb$add_data("Utilidad", .hoja_utilidad(mes, sucursal))
-      wb$add_data("Costos", .hoja_costos(mes, sucursal))
+      wb$add_data("Costos", .hoja_costos(mes, sucursal), na = "")
     }
   }
   # Las fórmulas se recalculan al abrir el archivo

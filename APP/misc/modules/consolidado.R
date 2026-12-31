@@ -95,11 +95,12 @@
 
 .sin_clasificar <- function(x) ifelse(is.na(x), "SIN CLASIFICAR", as.character(x))
 
-## Fila de una tabla: valores con su formato y, si la fila se resalta, el color de cada celda
-.fila <- function(concepto, valor, formato = "coma", color = NULL) {
+## Fila de una tabla: valores con su formato, el color de cada celda si se resalta y su meta, única o por columna
+.fila <- function(concepto, valor, formato = "coma", color = NULL, meta = NULL) {
   columnas <- c(.trilladoras, "TOTAL")
   if (!is.null(color)) color <- c(Concepto = "#212529", stats::setNames(rep_len(color, length(columnas)), columnas))
-  list(concepto = concepto, valor = valor[columnas], formato = formato, color = color)
+  if (length(meta) > 1) meta <- meta[columnas]
+  list(concepto = concepto, valor = valor[columnas], formato = formato, color = color, meta = meta)
 }
 
 ## Los rubros en su orden, aunque estén en cero, y el total. Un rubro nuevo con valor aparece al final
@@ -110,11 +111,18 @@
   c(filas, list(.fila("TOTAL", .valores(datos), formato)))
 }
 
-## Meta de la fila anterior: una por columna o la misma para todas. No va en la descarga
-.fila_meta <- function(meta, formato) {
-  columnas <- c(.trilladoras, "TOTAL")
-  if (length(meta) == 1) meta <- stats::setNames(rep(meta, length(columnas)), columnas)
-  .fila("META", meta, formato)
+## Metas de una tabla: si cambia entre trilladoras va en una fila después de la suya; si es la misma, en la nota
+.meta_unica <- function(fila) length(unique(fila$meta)) == 1
+.con_metas <- function(filas) {
+  do.call(c, lapply(filas, function(x) {
+    c(list(x), if (length(x$meta) && !.meta_unica(x)) list(.fila("META", x$meta, x$formato)))
+  }))
+}
+.nota_metas <- function(filas) {
+  notas <- vapply(Filter(.meta_unica, filas), function(x) {
+    paste0("Meta", if (length(filas) > 1) paste(" de", x$concepto), ": ", .formatear(x$meta[[1]], x$formato), ".")
+  }, "")
+  if (length(notas)) paste(notas, collapse = " ")
 }
 .meta_rechazos <- 0.005
 
@@ -157,16 +165,15 @@
   superiores = function(leer, periodo) {
     datos <- leer(despachos_superiores)
     valor <- .valores(datos, "Superiores") / .valores(datos, "Total")
-    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje", .color_meta(valor, meta_superiores)),
-         .fila_meta(meta_superiores, "porcentaje"))
+    list(.fila("% PREPARACIONES SUPERIORES / TOTAL EXCELSOS", valor, "porcentaje",
+               .color_meta(valor, meta_superiores), meta_superiores))
   },
   rechazos = function(leer, periodo) .filas_detalle(leer(rechazos), "Item", .productos),
   rechazos_ind = function(leer, periodo) {
     valor <- .valores(leer(rechazos)) / .valores(leer(despachos))
     # Hasta el 2% es aceptable
     list(.fila("% DE RECHAZOS SOBRE DESPACHOS", valor, "porcentaje",
-               .color_meta(valor, .meta_rechazos, menor = TRUE, limite = 0.02)),
-         .fila_meta(.meta_rechazos, "porcentaje"))
+               .color_meta(valor, .meta_rechazos, menor = TRUE, limite = 0.02), .meta_rechazos))
   },
   reclamos = function(leer, periodo) .filas_detalle(leer(reclamos), "Item", .productos),
   reclamos_ind = function(leer, periodo) {
@@ -186,8 +193,7 @@
     meta <- .meta_saco("KW POR SACO")
     list(.fila("ENERGÍA (KW)", kilovatios),
          .fila("COSTO DE ENERGÍA (MILES DE $COP)", .variable(leer, "ENERGÍA ELÉCTRICA"), "miles0"),
-         .fila("KW POR SACO", por_saco, "numero", .color_meta(por_saco, meta, menor = TRUE)),
-         .fila_meta(meta, "numero"))
+         .fila("KW POR SACO", por_saco, "numero", .color_meta(por_saco, meta, menor = TRUE), meta))
   },
   movilizacion = function(leer, periodo) {
     costo <- .variable(leer, "MOVILIZACIONES")
@@ -196,8 +202,8 @@
     list(.fila("NÚMERO DE MOVILIZADORES", .variable(leer, "MOVILIZADORES", promedio = TRUE)),
          .fila("COSTO DE MOVILIZACIÓN (MILES DE $COP)", costo, "miles0"),
          # En miles y sin decimales no se distinguiría una trilladora de otra
-         .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", por_saco, "dinero", .color_meta(por_saco, meta, menor = TRUE)),
-         .fila_meta(meta, "dinero"))
+         .fila("COSTO DE MOVILIZACIÓN POR SACO ($COP)", por_saco, "dinero",
+               .color_meta(por_saco, meta, menor = TRUE), meta))
   },
   ut_operacional = function(leer, periodo) .fila_utilidad(leer(utilidad), "UtOperacional"),
   otros_ingresos = function(leer, periodo) list(.fila("TOTAL", .valores(leer(otros_ingresos)), "miles")),
@@ -374,19 +380,26 @@
         p <- periodo()
         .tablas_consolidado[[nombre]](function(datos) .en_periodo(datos, p$desde, p$hasta), p)
       })
+      visibles <- shiny::reactive(.con_metas(filas()))
+      # La nota lleva las metas comunes y, si la tabla abre un detalle, cómo abrirlo
+      nota <- shiny::reactive({
+        texto <- c(.nota_metas(filas()), detalles[[nombre]]$footer)
+        if (length(texto)) paste(texto, collapse = " ")
+      })
       datos <- shiny::reactive({
-        textos <- lapply(filas(), function(x) c(x$concepto, .formatear(x$valor, x$formato)))
+        textos <- lapply(visibles(), function(x) c(x$concepto, .formatear(x$valor, x$formato)))
         textos <- stats::setNames(as.data.frame(do.call(rbind, textos)), c("Concepto", .trilladoras, "TOTAL"))
         if (shiny::req(input$detalle) == "Total") textos[c("Concepto", "TOTAL")] else textos
       })
-      especificaciones <- .especificaciones(filas)
+      especificaciones <- .especificaciones(visibles)
       if (nombre %in% names(detalles)) {
-        do.call(racafeModulos::TablaVancouverCeldas, c(detalles[[nombre]],
+        do.call(racafeModulos::TablaVancouverCeldas, c(utils::modifyList(detalles[[nombre]], list(footer = nota)),
           list(id = nombre, data = datos, id_col = "Concepto", col_specs = especificaciones,
                datos_fn = function(...) racafeModulos::TablaVancouverDatos(..., tabla_fn = .tabla_trilladoras))))
       } else {
         racafeModulos::TablaVancouver(nombre, data = datos, col_specs = especificaciones,
-          tabla_fn = .tabla_trilladoras, sortable = FALSE, searchable = FALSE, descargable = FALSE, page_size = 50)
+          tabla_fn = .tabla_trilladoras, sortable = FALSE, searchable = FALSE, descargable = FALSE, page_size = 50,
+          footer = nota)
       }
     })
   })
