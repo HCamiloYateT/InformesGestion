@@ -97,6 +97,12 @@
   }))
 }
 
+## Pestañas de la utilidad: cada punto y, si hay varios, el total
+.tabs_puntos <- function(sucursal) {
+  puntos <- .puntos_trilladora(sucursal)
+  c(puntos, if (length(puntos) > 1) "TOTAL")
+}
+
 ## Puntos con costos pero sin entradas: no se les mide utilidad y sin ellos el total no cuadra con la caja
 .puntos_sin_entradas <- function(sucursal, periodos) {
   con_costos <- unlist(lapply(periodos[c("Acum", "AcumAnt")], function(p) {

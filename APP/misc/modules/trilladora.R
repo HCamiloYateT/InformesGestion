@@ -289,7 +289,12 @@
       filas("financiera")[-1]),
     if (length(.puntos_trilladora(sucursal))) seccion("puntos",
       ayuda = .ayuda("Cómo se calcula la utilidad", .metodologia_punto),
-      tabla("puntos"), shiny::uiOutput(ns("tabla_sin_entradas"), class = "mt-3"),
+      do.call(racafeForms::racafeTabs, c(
+        lapply(seq_along(.tabs_puntos(sucursal)), function(i) {
+          shiny::tabPanel(.tabs_puntos(sucursal)[i], shiny::div(class = "mt-3", tabla(paste0("punto_", i))))
+        }),
+        list(id = "pestana_puntos", ns = ns, engine = "bs4dash"))),
+      shiny::uiOutput(ns("tabla_sin_entradas"), class = "mt-3"),
       .nota("Sacos de excelso de 70 kg. Ingresos, costos y utilidad en miles de $COP; utilidad por saco en $COP.",
             "Debajo de cada valor del año, su variación frente al mismo periodo del año anterior.",
             "Un guion indica que no hay información.",
@@ -439,12 +444,17 @@
     if (length(.puntos_trilladora(sucursal))) {
       punto <- shiny::reactiveVal(NULL)
       .punto_server("detalle_punto", sucursal, punto, corte)
-      puntos <- .puntos_trilladora(sucursal)
-      utilidad <- shiny::reactive(.tabla_puntos(sucursal, c(puntos, if (length(puntos) > 1) "TOTAL"), periodos()))
+      puntos <- .tabs_puntos(sucursal)
+      utilidad <- shiny::reactive(.tabla_puntos(sucursal, puntos, periodos()))
       sin_entradas <- shiny::reactive(.tabla_puntos(sucursal, .puntos_sin_entradas(sucursal, periodos()), periodos(),
                                                     .campos_punto[.campos_punto$campo == "Costos", ]))
-      output$tabla_puntos <- racafeShiny::racafeRenderUI(
-        racafeModulos::racafeTablaIndicadores(utilidad(), periodo()$mes, evento = session$ns("punto_celda")))
+      lapply(seq_along(puntos), function(i) {
+        output[[paste0("tabla_punto_", i)]] <- racafeShiny::racafeRenderUI({
+          # El nombre del punto ya está en la pestaña
+          datos <- utilidad()[utilidad()$grupo == puntos[i], names(utilidad()) != "grupo"]
+          racafeModulos::racafeTablaIndicadores(datos, periodo()$mes, evento = session$ns("punto_celda"))
+        })
+      })
       ayuda_sin <- .ayuda_caja(c("Tienen costos, pero no han recibido café: no se les mide utilidad.",
                                  "Sus costos sí están en los costos de puntos de compra de la trilladora."))
       output$tabla_sin_entradas <- racafeShiny::racafeRenderUI(if (!is.null(sin_entradas()))
